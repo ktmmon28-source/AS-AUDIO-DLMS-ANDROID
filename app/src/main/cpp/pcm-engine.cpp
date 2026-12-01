@@ -48,6 +48,70 @@ struct PeakingFilter {
     }
 };
 
+// ===== CROSSOVER =====
+// Tipe: 0 = OFF, 1 = Butterworth 12, 2 = Butterworth 24,
+//       3 = Linkwitz-Riley 24, 4 = Linkwitz-Riley 48 (dB/oktaf)
+static constexpr int kXoTypes = 5;
+static constexpr int kXoMaxStages = 4;
+static constexpr int kXoStages[kXoTypes] = {0, 1, 2, 2, 4};
+static constexpr float kXoQ[kXoTypes][kXoMaxStages] = {
+    {0.0f, 0.0f, 0.0f, 0.0f},
+    {0.70711f, 0.0f, 0.0f, 0.0f},
+    {0.54120f, 1.30656f, 0.0f, 0.0f},
+    {0.70711f, 0.70711f, 0.0f, 0.0f},
+    {0.54120f, 1.30656f, 0.54120f, 1.30656f}
+};
+
+struct XoTarget {
+    std::atomic<int> type{0};
+    std::atomic<float> freq{1000.0f};
+};
+
+struct Biquad {
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    float z1 = 0.0f, z2 = 0.0f;
+
+    float process(float x) {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+struct XoFilter {
+    bool highPass = false;
+    int type = 0;
+    float freq = 1000.0f;
+    std::array<Biquad, kXoMaxStages> stages;
+
+    void update(float sampleRate) {
+        const float f = std::min(freq, sampleRate * 0.45f);
+        const float w = 2.0f * 3.14159265f * f / sampleRate;
+        const float cosW = std::cos(w);
+        for (int s = 0; s < kXoStages[type]; ++s) {
+            const float alpha = std::sin(w) / (2.0f * kXoQ[type][s]);
+            const float a0 = 1.0f + alpha;
+            const float edge = highPass ? (1.0f + cosW) : (1.0f - cosW);
+            Biquad& q = stages[s];
+            q.b0 = edge * 0.5f / a0;
+            q.b1 = (highPass ? -edge : edge) / a0;
+            q.b2 = q.b0;
+            q.a1 = -2.0f * cosW / a0;
+            q.a2 = (1.0f - alpha) / a0;
+        }
+    }
+
+    void clear() {
+        for (auto& q : stages) q.z1 = q.z2 = 0.0f;
+    }
+
+    float process(float x) {
+        for (int s = 0; s < kXoStages[type]; ++s) x = stages[s].process(x);
+        return x;
+    }
+};
+
 class PcmEngine : public oboe::AudioStreamDataCallback {
 public:
     PcmEngine() {
@@ -62,6 +126,15 @@ public:
         t.freq.store(std::max(20.0f, std::min(20000.0f, freq)));
         t.gainDb.store(std::max(-12.0f, std::min(12.0f, gainDb)));
         t.q.store(std::max(0.3f, std::min(10.0f, q)));
+    }
+
+    // filter: 0 = HPF, 1 = LPF
+    void setCrossover(int channel, int filter, int type, float freq) {
+        if (channel < 0 || channel > 1 || filter < 0 || filter > 1) return;
+        if (type < 0 || type >= kXoTypes) return;
+        XoTarget& t = mXoTarget[channel][filter];
+        t.freq.store(std::max(20.0f, std::min(20000.0f, freq)));
+        t.type.store(type);
     }
 
     void setEqBypass(bool bypass) {
@@ -87,6 +160,7 @@ public:
         // Waktu penghalusan EQ ~20 ms, dihitung per blok
         mEqSmoothing = 1.0f - std::exp(-kEqBlock / (0.02f * mSampleRate));
         resetEqLocked();
+        resetXoLocked();
 
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
@@ -208,13 +282,16 @@ float rightLevel() const {
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
 
-            if (i % kEqBlock == 0) smoothEq();
+            if (i % kEqBlock == 0) {
+                smoothEq();
+                smoothXo();
+            }
 
             // Perubahan gain dihaluskan supaya tidak bunyi "klik"
             mCurrentGainL += (targetL - mCurrentGainL) * mSmoothing;
             mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
 
-            // Urutan: input gain -> EQ -> pembatas keras
+            // Urutan: input gain -> EQ -> crossover -> pembatas keras
             float sampleL = mBuffer[index * 2] * mCurrentGainL;
             float sampleR = mBuffer[index * 2 + 1] * mCurrentGainR;
 
@@ -222,6 +299,9 @@ float rightLevel() const {
                 sampleL = mEq[0][b].process(sampleL);
                 sampleR = mEq[1][b].process(sampleR);
             }
+
+            sampleL = processXo(0, sampleL);
+            sampleR = processXo(1, sampleR);
 
             const float left = std::max(-1.0f, std::min(1.0f, sampleL));
             const float right = std::max(-1.0f, std::min(1.0f, sampleR));
@@ -315,6 +395,64 @@ private:
         }
     }
 
+    std::array<std::array<XoTarget, 2>, 2> mXoTarget;
+    std::array<std::array<XoFilter, 2>, 2> mXo;
+    std::array<float, 2> mXoFade{{1.0f, 1.0f}};
+    float mXoFadeStep = 0.005f;
+
+    void resetXoLocked() {
+        mXoFadeStep = 1.0f / (0.005f * mSampleRate); // fade 5 ms
+        for (int ch = 0; ch < 2; ++ch) {
+            mXoFade[ch] = 1.0f;
+            for (int k = 0; k < 2; ++k) {
+                XoFilter& f = mXo[ch][k];
+                f.highPass = k == 0;
+                f.type = mXoTarget[ch][k].type.load();
+                f.freq = mXoTarget[ch][k].freq.load();
+                f.clear();
+                f.update(mSampleRate);
+            }
+        }
+    }
+
+    void smoothXo() {
+        for (int ch = 0; ch < 2; ++ch) {
+            for (int k = 0; k < 2; ++k) {
+                XoFilter& f = mXo[ch][k];
+                const float freq =
+                        mXoTarget[ch][k].freq.load(std::memory_order_relaxed);
+                if (f.freq == freq) continue;
+                f.freq = approach(f.freq, freq, 0.5f);
+                f.update(mSampleRate);
+            }
+        }
+    }
+
+    // Ganti slope: suara diturunkan sebentar, filter ditukar, lalu dinaikkan
+    float processXo(int ch, float x) {
+        const int hpType = mXoTarget[ch][0].type.load(std::memory_order_relaxed);
+        const int lpType = mXoTarget[ch][1].type.load(std::memory_order_relaxed);
+        const bool changing = hpType != mXo[ch][0].type
+                || lpType != mXo[ch][1].type;
+
+        mXoFade[ch] = changing
+                ? std::max(0.0f, mXoFade[ch] - mXoFadeStep)
+                : std::min(1.0f, mXoFade[ch] + mXoFadeStep);
+
+        if (changing && mXoFade[ch] == 0.0f) {
+            const int types[2] = {hpType, lpType};
+            for (int k = 0; k < 2; ++k) {
+                XoFilter& f = mXo[ch][k];
+                if (f.type == types[k]) continue;
+                f.type = types[k];
+                f.clear();
+                f.update(mSampleRate);
+            }
+        }
+
+        return mXo[ch][1].process(mXo[ch][0].process(x)) * mXoFade[ch];
+    }
+
     float approach(float current, float target, float snap) const {
         const float next = current + (target - current) * mEqSmoothing;
         return std::fabs(target - next) < snap ? target : next;
@@ -361,6 +499,18 @@ Java_com_asaudio_dlms_NativeDsp_setEqBand(
         jfloat gainDb,
         jfloat q) {
     gPcmEngine.setEqBand(channel, band, freq, gainDb, q);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setCrossover(
+        JNIEnv*,
+        jobject,
+        jint channel,
+        jint filter,
+        jint type,
+        jfloat freq) {
+    gPcmEngine.setCrossover(channel, filter, type, freq);
 }
 
 extern "C"
