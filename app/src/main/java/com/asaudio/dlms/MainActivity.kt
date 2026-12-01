@@ -290,6 +290,11 @@ private fun previousNativeMp3() {
 
     inner class AndroidBridge {
     @JavascriptInterface
+    fun setInputGain(leftDb: Float, rightDb: Float, muteL: Boolean, muteR: Boolean) {
+        NativeDsp.setInputGain(leftDb, rightDb, muteL, muteR)
+    }
+
+    @JavascriptInterface
 fun playMp3(index: Int) {
     runOnUiThread {
         playNativeMp3(index)
