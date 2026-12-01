@@ -39,8 +39,29 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Siapkan kunci tanda tangan
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AS_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret AS_KEYSTORE_BASE64 / AS_KEYSTORE_PASSWORD belum diisi"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/asaudio.p12"
+          keytool -list -keystore "$RUNNER_TEMP/asaudio.p12" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -alias asaudio > /dev/null
+
       - name: Build APK
+        env:
+          AS_KEYSTORE_FILE: ${{ runner.temp }}/asaudio.p12
+          AS_KEYSTORE_PASSWORD: ${{ secrets.AS_KEYSTORE_PASSWORD }}
         run: gradle assembleDebug
+
+      - name: Cek tanda tangan APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs \
+            app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
