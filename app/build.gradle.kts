@@ -22,6 +22,20 @@ android {
     }
 }
 
+    // Kunci tanda tangan tetap. Nilainya datang dari GitHub Secrets lewat
+    // workflow; file kunci dan password TIDAK disimpan di repo.
+    val keystorePath = System.getenv("AS_KEYSTORE_FILE")
+    if (!keystorePath.isNullOrEmpty()) {
+        signingConfigs {
+            getByName("debug") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("AS_KEYSTORE_PASSWORD")
+                keyAlias = "asaudio"
+                keyPassword = System.getenv("AS_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildFeatures {
         prefab = true
     }
