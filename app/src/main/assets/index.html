@@ -501,6 +501,17 @@ h2 {
 .knob.held .knob-dial, .knob:focus-visible .knob-dial { box-shadow:0 0 16px #38d6ff99; }
 .knob-name { font-size:9px; letter-spacing:.5px; color:#8fb0c6; }
 .knob-value { margin-top:2px; font:bold 12px monospace; color:#5ff5ff; }
+
+/* ===== AS AUDIO PRESET ===== */
+.preset-save { display:flex; gap:8px; }
+.preset-save input { flex:1; min-width:0; padding:12px; background:#02090d; color:#e8faff; border:1px solid #315b74; border-radius:8px; font-size:14px; }
+.preset-save button { width:auto; margin:0; padding:12px 18px; font-size:12px; }
+.preset-row { display:flex; align-items:center; gap:6px; margin-top:8px; padding:10px; background:#0b1723; border:1px solid #29465c; border-radius:9px; }
+.preset-row span { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:bold; font-size:13px; color:#e8faff; }
+.preset-row button { width:auto; margin:0; padding:10px; font-size:11px; }
+.preset-row button.load { background:#087eaa; border:1px solid #43caff; color:#fff; }
+.preset-row button.delete { background:#3a1c22; border:1px solid #8c3a45; color:#ffb9c0; }
+#presetMessage { min-height:16px; margin-top:8px; color:#5ff5ff; font-size:12px; }
 </style>
 
 </head>
@@ -722,6 +733,19 @@ h2 {
     </div>
 </div>
 
+<div id="presetScreen" style="display:none;">
+    <div class="section">
+        <div class="section-title">PRESET</div>
+        <div class="preset-save">
+            <input type="text" id="presetName" maxlength="30" placeholder="Nama preset, mis. Hajatan">
+            <button type="button" id="presetSave">SIMPAN</button>
+        </div>
+        <div id="presetMessage" role="status"></div>
+        <div id="presetList"></div>
+        <div class="graph-hint">Preset menyimpan setelan INPUT, EQ, DYNAMICS, dan XOVER. Setelan terakhir juga tersimpan otomatis.</div>
+    </div>
+</div>
+
 <div id="outputScreen" style="display:none;">
     <div class="section">
         <div class="section-title">CROSSOVER • STEREO L / R</div>
@@ -821,6 +845,9 @@ function showMenu(menu, button) {
 
     const dyn = document.getElementById("dynScreen");
 
+    const preset = document.getElementById("presetScreen");
+
+    if (preset) preset.style.display = "none";
     if (dyn) dyn.style.display = "none";
     if (eq) eq.style.display = "none";
     if (output) output.style.display = "none";
@@ -848,6 +875,11 @@ function showMenu(menu, button) {
         window.drawDynGraph();
         if (status) {
             status.textContent = "AS AUDIO DYNAMICS - STEREO READY";
+        }
+    } else if (menu === "PRESET") {
+        if (preset) preset.style.display = "block";
+        if (status) {
+            status.textContent = "AS AUDIO PRESET - SIAP";
         }
     } else if (menu === "OUTPUT") {
         if (output) output.style.display = "block";
@@ -1188,6 +1220,93 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     document.getElementById("rightBar").style.width =
         Math.min(100, r * 500) + "%";
 };
+// ===== AS AUDIO PENYIMPANAN (simpan otomatis + data preset) =====
+const ASStore = (() => {
+    const LAST = "asaudio.last.v1";
+    const PRESETS = "asaudio.presets.v1";
+    // urutan penerapan: pengaman (xover, limiter) dulu, volume paling akhir
+    const ORDER = ["xover", "dynamics", "eq", "input"];
+    const modules = {};
+    let ready = false;
+    let timer = null;
+    let lastSaved = "";
+
+    function read(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function write(key, value) {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // Data tersimpan diperiksa dulu supaya nilai rusak tidak sampai ke DSP
+    const num = (v, min, max, fallback) =>
+        typeof v === "number" && isFinite(v)
+            ? Math.max(min, Math.min(max, v)) : fallback;
+    const bool = (v, fallback) => typeof v === "boolean" ? v : fallback;
+
+    const snapshot = () => {
+        const data = {};
+        ORDER.forEach(name => { data[name] = modules[name].get(); });
+        return data;
+    };
+
+    const apply = data => ORDER.forEach(name => {
+        if (data && data[name]) modules[name].set(data[name]);
+    });
+
+    function flush() {
+        clearTimeout(timer);
+        if (!ready) return;
+        const data = snapshot();
+        const text = JSON.stringify(data);
+        if (text === lastSaved) return;
+        if (write(LAST, data)) {
+            lastSaved = text;
+        } else {
+            const status = document.getElementById("status");
+            if (status) status.textContent = "PERINGATAN: setelan gagal disimpan";
+        }
+    }
+
+    function schedule() {
+        if (!ready) return;
+        clearTimeout(timer);
+        timer = setTimeout(flush, 300);
+    }
+
+    // Dipanggil sekali setelah semua menu siap
+    function start() {
+        const saved = read(LAST);
+        if (saved) apply(saved);
+        lastSaved = JSON.stringify(snapshot());
+        ready = true;
+
+        // setiap sentuhan/perubahan dicek, ditulis hanya kalau nilainya berubah
+        ["click", "input", "change", "keyup", "pointerup", "pointermove",
+         "pointercancel"].forEach(type =>
+            document.addEventListener(type, schedule, true));
+        window.addEventListener("pagehide", flush);
+        document.addEventListener("visibilitychange", flush);
+        return !!saved;
+    }
+
+    return {
+        register: (name, module) => { modules[name] = module; },
+        start, flush, snapshot, apply, num, bool, read, write, PRESETS
+    };
+})();
+
     // ===== AS AUDIO INPUT FADER UI =====
 (() => {
     const faderL = document.getElementById("inputGainL");
@@ -1260,6 +1379,33 @@ window.onAudioCaptureUpdate = function(message, left, right) {
 
         if (linked) {
             faderR.value = faderL.value;
+            updateValue(faderR, valueR);
+            sendGain();
+        }
+    });
+
+    function showButtons() {
+        [[muteL, mutedL, "L"], [muteR, mutedR, "R"]].forEach(([button, muted, side]) => {
+            button.classList.toggle("active", muted);
+            button.textContent = (muted ? "UNMUTE " : "MUTE ") + side;
+        });
+        linkButton.textContent = linked ? "LINK L/R : ON" : "LINK L/R : OFF";
+        linkButton.classList.toggle("active", linked);
+    }
+
+    ASStore.register("input", {
+        get: () => ({
+            left: Number(faderL.value), right: Number(faderR.value),
+            muteL: mutedL, muteR: mutedR, link: linked
+        }),
+        set: d => {
+            faderL.value = ASStore.num(d.left, -60, 12, 0);
+            faderR.value = ASStore.num(d.right, -60, 12, 0);
+            mutedL = ASStore.bool(d.muteL, false);
+            mutedR = ASStore.bool(d.muteR, false);
+            linked = ASStore.bool(d.link, false);
+            showButtons();
+            updateValue(faderL, valueL);
             updateValue(faderR, valueR);
             sendGain();
         }
@@ -1625,6 +1771,29 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         refresh();
     };
 
+    ASStore.register("eq", {
+        get: () => ({
+            bands: eq.map(list => list.map(p => Object.assign({}, p))),
+            link: linked, bypass: bypass
+        }),
+        set: d => {
+            [0, 1].forEach(ch => {
+                eq[ch] = makeBands().map((base, i) => {
+                    const p = (d.bands && d.bands[ch] && d.bands[ch][i]) || {};
+                    return {
+                        freq: ASStore.num(p.freq, 20, 20000, base.freq),
+                        gain: ASStore.num(p.gain, -12, 12, base.gain),
+                        q: ASStore.num(p.q, 0.3, 10, base.q)
+                    };
+                });
+            });
+            linked = ASStore.bool(d.link, true);
+            bypass = ASStore.bool(d.bypass, false);
+            sendAll();
+            refresh();
+        }
+    });
+
     window.addEventListener("resize", () => window.drawEqGraph());
     sendAll();
     refresh();
@@ -1756,6 +1925,27 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         sendAll();
         refresh();
     };
+
+    ASStore.register("xover", {
+        get: () => ({
+            channels: xo.map(list => list.map(p => Object.assign({}, p))),
+            link: linked
+        }),
+        set: d => {
+            [0, 1].forEach(ch => {
+                xo[ch] = makeChannel().map((base, k) => {
+                    const p = (d.channels && d.channels[ch] && d.channels[ch][k]) || {};
+                    return {
+                        type: Math.round(ASStore.num(p.type, 0, 4, base.type)),
+                        freq: Math.round(ASStore.num(p.freq, 20, 20000, base.freq))
+                    };
+                });
+            });
+            linked = ASStore.bool(d.link, true);
+            sendAll();
+            refresh();
+        }
+    });
 
     window.addEventListener("resize", () => window.drawXoGraph());
     sendAll();
@@ -2063,12 +2253,132 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         });
     };
 
+    ASStore.register("dynamics", {
+        get: () => ({
+            comp: Object.assign({}, state.comp),
+            limiter: Object.assign({}, state.limiter)
+        }),
+        set: d => {
+            const base = defaults();
+            ["comp", "limiter"].forEach(group => {
+                const saved = d[group] || {};
+                state[group].on = ASStore.bool(saved.on, false);
+                KNOBS.filter(k => k[0] === group).forEach(k => {
+                    const [, key, , min, max] = k;
+                    state[group][key] =
+                        ASStore.num(saved[key], min, max, base[group][key]);
+                });
+                send(group);
+            });
+            refresh();
+        }
+    });
+
     window.addEventListener("resize", () => window.drawDynGraph());
     send("comp");
     send("limiter");
     refresh();
 })();
 // ===== END DYNAMICS UI =====
+
+// ===== AS AUDIO PRESET UI =====
+(() => {
+    const MAX_PRESETS = 30;
+    const el = id => document.getElementById(id);
+
+    const list = () => {
+        const data = ASStore.read(ASStore.PRESETS);
+        return Array.isArray(data)
+            ? data.filter(p => p && typeof p.name === "string" && p.data) : [];
+    };
+
+    const message = text => { el("presetMessage").textContent = text; };
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+    function render() {
+        const box = el("presetList");
+        box.textContent = "";
+        const presets = list();
+        if (!presets.length) {
+            const empty = document.createElement("div");
+            empty.className = "graph-hint";
+            empty.textContent = "Belum ada preset tersimpan.";
+            box.appendChild(empty);
+            return;
+        }
+        presets.forEach(preset => {
+            const row = document.createElement("div");
+            row.className = "preset-row";
+            const name = document.createElement("span");
+            name.textContent = preset.name; // textContent: nama tidak dianggap HTML
+            row.appendChild(name);
+
+            [["PANGGIL", "load", () => load(preset.name)],
+             ["HAPUS", "delete", () => remove(preset.name)]
+            ].forEach(([label, kind, action]) => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = kind;
+                button.textContent = label;
+                button.onclick = action;
+                row.appendChild(button);
+            });
+            box.appendChild(row);
+        });
+    }
+
+    function save() {
+        const name = el("presetName").value.trim();
+        if (!name) return message("Isi nama preset dulu.");
+
+        const presets = list();
+        const index = presets.findIndex(p => same(p.name, name));
+        if (index >= 0) {
+            if (!window.confirm('Timpa preset "' + presets[index].name + '"?')) return;
+        } else if (presets.length >= MAX_PRESETS) {
+            return message("Preset sudah penuh (" + MAX_PRESETS + "). Hapus salah satu.");
+        }
+
+        const preset = { name: name, data: ASStore.snapshot() };
+        if (index >= 0) presets[index] = preset; else presets.push(preset);
+
+        if (!ASStore.write(ASStore.PRESETS, presets)) {
+            return message("Gagal menyimpan preset.");
+        }
+        el("presetName").value = "";
+        message('Preset "' + name + '" tersimpan.');
+        render();
+    }
+
+    function load(name) {
+        const preset = list().find(p => p.name === name);
+        if (!preset) return;
+        if (!window.confirm('Panggil preset "' + name + '"?\n' +
+            "Semua setelan sekarang akan diganti dan volume bisa berubah.")) return;
+        ASStore.apply(preset.data);
+        ASStore.flush();
+        message('Preset "' + name + '" aktif.');
+    }
+
+    function remove(name) {
+        if (!window.confirm('Hapus preset "' + name + '"?')) return;
+        if (!ASStore.write(ASStore.PRESETS, list().filter(p => p.name !== name))) {
+            return message("Gagal menghapus preset.");
+        }
+        message('Preset "' + name + '" dihapus.');
+        render();
+    }
+
+    el("presetSave").onclick = save;
+    render();
+})();
+// ===== END PRESET UI =====
+
+// Semua menu sudah siap: pulihkan setelan terakhir
+if (ASStore.start()) {
+    const status = document.getElementById("status");
+    if (status) status.textContent = "Setelan terakhir dipulihkan";
+}
 </script>
 </body>
 </html>
