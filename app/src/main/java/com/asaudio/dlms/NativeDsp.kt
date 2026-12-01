@@ -8,6 +8,12 @@ object NativeDsp {
     }
 
     external fun getEngineStatus(): String
+    external fun setInputGain(
+        leftDb: Float,
+        rightDb: Float,
+        muteL: Boolean,
+        muteR: Boolean
+    )
     external fun startTestTone(): Boolean
     external fun stopTestTone()
         external fun startPcmStream(sampleRate: Int): Boolean
