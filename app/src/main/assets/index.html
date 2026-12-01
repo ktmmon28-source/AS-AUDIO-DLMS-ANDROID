@@ -957,7 +957,18 @@ function startNativeMp3StereoMeter() {
 
         document.getElementById("rightBar").style.width =
             Math.min(100, r * 500) + "%";
+
+        setInputMeters(l, r);
     }, 80);
+}
+
+// Meter menu INPUT memakai skala dB: -60 dBFS = kosong, 0 dBFS = penuh
+function setInputMeters(l, r) {
+    [["inputMeterL", l], ["inputMeterR", r]].forEach(([id, level]) => {
+        const db = level > 0 ? 20 * Math.log10(level) : -60;
+        document.getElementById(id).style.width =
+            Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + "%";
+    });
 }
 
 function stopNativeMp3StereoMeter() {
@@ -965,6 +976,7 @@ function stopNativeMp3StereoMeter() {
         clearInterval(nativeMp3MeterTimer);
         nativeMp3MeterTimer = null;
     }
+    setInputMeters(0, 0);
 }
 audioPlayer.addEventListener("play", startMp3StereoMeter);
 audioPlayer.addEventListener("pause", stopMp3StereoMeter);
@@ -1002,6 +1014,14 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     let mutedL = false;
     let mutedR = false;
 
+    function sendGain() {
+        if (window.Android && Android.setInputGain) {
+            Android.setInputGain(
+                Number(faderL.value), Number(faderR.value), mutedL, mutedR
+            );
+        }
+    }
+
     function updateValue(fader, display) {
         display.textContent = Number(fader.value).toFixed(1) + " dB";
     }
@@ -1013,6 +1033,8 @@ window.onAudioCaptureUpdate = function(message, left, right) {
             faderR.value = faderL.value;
             updateValue(faderR, valueR);
         }
+
+        sendGain();
     });
 
     faderR.addEventListener("input", () => {
@@ -1022,18 +1044,22 @@ window.onAudioCaptureUpdate = function(message, left, right) {
             faderL.value = faderR.value;
             updateValue(faderL, valueL);
         }
+
+        sendGain();
     });
 
     muteL.addEventListener("click", () => {
         mutedL = !mutedL;
         muteL.classList.toggle("active", mutedL);
         muteL.textContent = mutedL ? "UNMUTE L" : "MUTE L";
+        sendGain();
     });
 
     muteR.addEventListener("click", () => {
         mutedR = !mutedR;
         muteR.classList.toggle("active", mutedR);
         muteR.textContent = mutedR ? "UNMUTE R" : "MUTE R";
+        sendGain();
     });
 
     linkButton.addEventListener("click", () => {
@@ -1044,11 +1070,13 @@ window.onAudioCaptureUpdate = function(message, left, right) {
         if (linked) {
             faderR.value = faderL.value;
             updateValue(faderR, valueR);
+            sendGain();
         }
     });
 
     updateValue(faderL, valueL);
     updateValue(faderR, valueR);
+    sendGain();
 })();
 // ===== END INPUT FADER UI =====
 </script>
