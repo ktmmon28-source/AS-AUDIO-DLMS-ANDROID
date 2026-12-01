@@ -10,8 +10,64 @@
 #include <memory>
 #include <mutex>
 
+// ===== PARAMETRIC EQ =====
+static constexpr int kEqBands = 5;
+static constexpr int kEqBlock = 32; // koefisien diperbarui tiap 32 frame
+static constexpr float kEqFreqs[kEqBands] = {60.0f, 250.0f, 1000.0f, 4000.0f, 12000.0f};
+
+struct EqTarget {
+    std::atomic<float> freq{1000.0f};
+    std::atomic<float> gainDb{0.0f};
+    std::atomic<float> q{1.0f};
+};
+
+// Filter peaking (RBJ Audio EQ Cookbook), Transposed Direct Form II
+struct PeakingFilter {
+    float freq = 1000.0f, gainDb = 0.0f, q = 1.0f;
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    float z1 = 0.0f, z2 = 0.0f;
+
+    void update(float sampleRate) {
+        const float f = std::min(freq, sampleRate * 0.45f);
+        const float w = 2.0f * 3.14159265f * f / sampleRate;
+        const float a = std::pow(10.0f, gainDb / 40.0f);
+        const float alpha = std::sin(w) / (2.0f * q);
+        const float a0 = 1.0f + alpha / a;
+        b0 = (1.0f + alpha * a) / a0;
+        b1 = -2.0f * std::cos(w) / a0;
+        b2 = (1.0f - alpha * a) / a0;
+        a1 = b1;
+        a2 = (1.0f - alpha / a) / a0;
+    }
+
+    float process(float x) {
+        const float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
 class PcmEngine : public oboe::AudioStreamDataCallback {
 public:
+    PcmEngine() {
+        for (auto& channel : mEqTarget) {
+            for (int b = 0; b < kEqBands; ++b) channel[b].freq.store(kEqFreqs[b]);
+        }
+    }
+
+    void setEqBand(int channel, int band, float freq, float gainDb, float q) {
+        if (channel < 0 || channel > 1 || band < 0 || band >= kEqBands) return;
+        EqTarget& t = mEqTarget[channel][band];
+        t.freq.store(std::max(20.0f, std::min(20000.0f, freq)));
+        t.gainDb.store(std::max(-12.0f, std::min(12.0f, gainDb)));
+        t.q.store(std::max(0.3f, std::min(10.0f, q)));
+    }
+
+    void setEqBypass(bool bypass) {
+        mEqBypass.store(bypass);
+    }
+
     bool start(int32_t sampleRate) {
         std::lock_guard<std::mutex> lock(mMutex);
 
@@ -26,6 +82,11 @@ public:
         mCurrentGainL = mTargetGainL.load(std::memory_order_relaxed);
         mCurrentGainR = mTargetGainR.load(std::memory_order_relaxed);
         mSmoothing = 1.0f - std::exp(-1.0f / (0.01f * sampleRate)); // ~10 ms
+
+        mSampleRate = static_cast<float>(sampleRate);
+        // Waktu penghalusan EQ ~20 ms, dihitung per blok
+        mEqSmoothing = 1.0f - std::exp(-kEqBlock / (0.02f * mSampleRate));
+        resetEqLocked();
 
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
@@ -147,14 +208,23 @@ float rightLevel() const {
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
 
+            if (i % kEqBlock == 0) smoothEq();
+
             // Perubahan gain dihaluskan supaya tidak bunyi "klik"
             mCurrentGainL += (targetL - mCurrentGainL) * mSmoothing;
             mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
 
-            const float left = std::max(-1.0f, std::min(1.0f,
-                    mBuffer[index * 2] * mCurrentGainL));
-            const float right = std::max(-1.0f, std::min(1.0f,
-                    mBuffer[index * 2 + 1] * mCurrentGainR));
+            // Urutan: input gain -> EQ -> pembatas keras
+            float sampleL = mBuffer[index * 2] * mCurrentGainL;
+            float sampleR = mBuffer[index * 2 + 1] * mCurrentGainR;
+
+            for (int b = 0; b < kEqBands; ++b) {
+                sampleL = mEq[0][b].process(sampleL);
+                sampleR = mEq[1][b].process(sampleR);
+            }
+
+            const float left = std::max(-1.0f, std::min(1.0f, sampleL));
+            const float right = std::max(-1.0f, std::min(1.0f, sampleR));
 
             output[i * 2] = left;
             output[i * 2 + 1] = right;
@@ -201,6 +271,55 @@ private:
     std::shared_ptr<oboe::AudioStream> mStream;
     std::mutex mMutex;
 
+    std::array<std::array<EqTarget, kEqBands>, 2> mEqTarget;
+    std::array<std::array<PeakingFilter, kEqBands>, 2> mEq;
+    std::atomic<bool> mEqBypass{false};
+    float mSampleRate = 48000.0f;
+    float mEqSmoothing = 1.0f;
+
+    // Awal lagu: pakai setelan terakhir dan kosongkan memori filter
+    void resetEqLocked() {
+        const bool bypass = mEqBypass.load();
+        for (int ch = 0; ch < 2; ++ch) {
+            for (int b = 0; b < kEqBands; ++b) {
+                PeakingFilter& f = mEq[ch][b];
+                f.freq = mEqTarget[ch][b].freq.load();
+                f.gainDb = bypass ? 0.0f : mEqTarget[ch][b].gainDb.load();
+                f.q = mEqTarget[ch][b].q.load();
+                f.z1 = f.z2 = 0.0f;
+                f.update(mSampleRate);
+            }
+        }
+    }
+
+    // Geser setelan filter sedikit demi sedikit supaya tidak bunyi "klik".
+    // Bypass = semua gain menuju 0 dB.
+    void smoothEq() {
+        const bool bypass = mEqBypass.load(std::memory_order_relaxed);
+        for (int ch = 0; ch < 2; ++ch) {
+            for (int b = 0; b < kEqBands; ++b) {
+                PeakingFilter& f = mEq[ch][b];
+                const EqTarget& t = mEqTarget[ch][b];
+                const float freq = t.freq.load(std::memory_order_relaxed);
+                const float gain = bypass ? 0.0f
+                        : t.gainDb.load(std::memory_order_relaxed);
+                const float q = t.q.load(std::memory_order_relaxed);
+
+                if (f.freq == freq && f.gainDb == gain && f.q == q) continue;
+
+                f.freq = approach(f.freq, freq, 0.5f);
+                f.gainDb = approach(f.gainDb, gain, 0.01f);
+                f.q = approach(f.q, q, 0.005f);
+                f.update(mSampleRate);
+            }
+        }
+    }
+
+    float approach(float current, float target, float snap) const {
+        const float next = current + (target - current) * mEqSmoothing;
+        return std::fabs(target - next) < snap ? target : next;
+    }
+
     static float toLinear(float db, bool mute) {
         if (mute) return 0.0f;
         const float limited = std::max(-60.0f, std::min(12.0f, db));
@@ -229,6 +348,28 @@ Java_com_asaudio_dlms_NativeDsp_setInputGain(
         jboolean muteR) {
     gPcmEngine.setInputGain(
             leftDb, rightDb, muteL == JNI_TRUE, muteR == JNI_TRUE);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setEqBand(
+        JNIEnv*,
+        jobject,
+        jint channel,
+        jint band,
+        jfloat freq,
+        jfloat gainDb,
+        jfloat q) {
+    gPcmEngine.setEqBand(channel, band, freq, gainDb, q);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setEqBypass(
+        JNIEnv*,
+        jobject,
+        jboolean bypass) {
+    gPcmEngine.setEqBypass(bypass == JNI_TRUE);
 }
 
 extern "C"
