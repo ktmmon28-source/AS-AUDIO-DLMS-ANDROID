@@ -22,6 +22,11 @@ public:
         mReadFrame.store(0);
         mWriteFrame.store(0);
 
+        // Mulai langsung dari posisi fader saat ini
+        mCurrentGainL = mTargetGainL.load(std::memory_order_relaxed);
+        mCurrentGainR = mTargetGainR.load(std::memory_order_relaxed);
+        mSmoothing = 1.0f - std::exp(-1.0f / (0.01f * sampleRate)); // ~10 ms
+
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
@@ -70,8 +75,6 @@ public:
         "sampleCount=%d channels=%d inputFrames=%d framesToWrite=%d",
         sampleCount, channels, inputFrames, framesToWrite
 );
-        float leftSum = 0.0f;
-        float rightSum = 0.0f;
         for (int32_t i = 0; i < framesToWrite; ++i) {
             const uint64_t index = (writeFrame + i) & kMask;
 
@@ -81,22 +84,9 @@ public:
             const float right = channels == 2
                     ? static_cast<float>(samples[i * 2 + 1]) / 32768.0f
                     : left;
-leftSum += left * left;
-rightSum += right * right;
             mBuffer[index * 2] = left;
             mBuffer[index * 2 + 1] = right;
         }
-if (framesToWrite > 0) {
-    mLeftLevel.store(
-            std::sqrt(leftSum / framesToWrite),
-            std::memory_order_relaxed
-    );
-
-    mRightLevel.store(
-            std::sqrt(rightSum / framesToWrite),
-            std::memory_order_relaxed
-    );
-}
         mWriteFrame.store(
                 writeFrame + framesToWrite,
                 std::memory_order_release
@@ -120,6 +110,11 @@ if (framesToWrite > 0) {
 float rightLevel() const {
     return mRightLevel.load(std::memory_order_relaxed);
 }
+    void setInputGain(float leftDb, float rightDb, bool muteL, bool muteR) {
+        mTargetGainL.store(toLinear(leftDb, muteL), std::memory_order_relaxed);
+        mTargetGainR.store(toLinear(rightDb, muteR), std::memory_order_relaxed);
+    }
+
     void stop() {
     std::lock_guard<std::mutex> lock(mMutex);
 
@@ -144,12 +139,36 @@ float rightLevel() const {
         const int32_t framesToRead = static_cast<int32_t>(
                 std::min<uint64_t>(available, numFrames));
         
+        const float targetL = mTargetGainL.load(std::memory_order_relaxed);
+        const float targetR = mTargetGainR.load(std::memory_order_relaxed);
+        float leftSum = 0.0f;
+        float rightSum = 0.0f;
+
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
 
-            output[i * 2] = mBuffer[index * 2];
-            output[i * 2 + 1] = mBuffer[index * 2 + 1];
+            // Perubahan gain dihaluskan supaya tidak bunyi "klik"
+            mCurrentGainL += (targetL - mCurrentGainL) * mSmoothing;
+            mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
+
+            const float left = std::max(-1.0f, std::min(1.0f,
+                    mBuffer[index * 2] * mCurrentGainL));
+            const float right = std::max(-1.0f, std::min(1.0f,
+                    mBuffer[index * 2 + 1] * mCurrentGainR));
+
+            output[i * 2] = left;
+            output[i * 2 + 1] = right;
+            leftSum += left * left;
+            rightSum += right * right;
         }
+
+        // Meter membaca sinyal sesudah fader
+        mLeftLevel.store(
+                framesToRead > 0 ? std::sqrt(leftSum / framesToRead) : 0.0f,
+                std::memory_order_relaxed);
+        mRightLevel.store(
+                framesToRead > 0 ? std::sqrt(rightSum / framesToRead) : 0.0f,
+                std::memory_order_relaxed);
 
         for (int32_t i = framesToRead; i < numFrames; ++i) {
             output[i * 2] = 0.0f;
@@ -174,8 +193,19 @@ private:
     std::atomic<uint64_t> mWriteFrame{0};
     std::atomic<float> mLeftLevel{0.0f};
     std::atomic<float> mRightLevel{0.0f};
+    std::atomic<float> mTargetGainL{1.0f};
+    std::atomic<float> mTargetGainR{1.0f};
+    float mCurrentGainL = 1.0f;
+    float mCurrentGainR = 1.0f;
+    float mSmoothing = 1.0f;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::mutex mMutex;
+
+    static float toLinear(float db, bool mute) {
+        if (mute) return 0.0f;
+        const float limited = std::max(-60.0f, std::min(12.0f, db));
+        return std::pow(10.0f, limited / 20.0f);
+    }
 
     void closeLocked() {
         if (mStream) {
@@ -187,6 +217,19 @@ private:
 };
 
 static PcmEngine gPcmEngine;
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setInputGain(
+        JNIEnv*,
+        jobject,
+        jfloat leftDb,
+        jfloat rightDb,
+        jboolean muteL,
+        jboolean muteR) {
+    gPcmEngine.setInputGain(
+            leftDb, rightDb, muteL == JNI_TRUE, muteR == JNI_TRUE);
+}
 
 extern "C"
 JNIEXPORT jboolean JNICALL
