@@ -443,7 +443,66 @@ h2 {
 .eq-actions { grid-template-columns:1fr 1fr; }
 .eq-control { margin-top:16px; }
 .eq-control input { width:100%; height:30px; accent-color:#35c5ff; }
+/* ===== AS AUDIO MIXER FADER ===== */
+.mixer { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.strip { padding:12px 6px 14px; text-align:center; border:1px solid #35526a; border-radius:12px;
+    background:linear-gradient(180deg, #1b2b39 0%, #0d161f 45%, #070c12 100%);
+    box-shadow:inset 0 1px 0 #ffffff14, 0 8px 18px #0008; }
+.strip-name { font-size:11px; font-weight:bold; letter-spacing:2px; color:#cfeeff; }
+.strip .input-fader-value { margin:9px auto 12px; padding:7px 0; width:104px; font:bold 19px monospace;
+    color:#5ff5ff; background:#02090d; border:1px solid #24556b; border-radius:6px;
+    text-shadow:0 0 9px #34dfffaa; box-shadow:inset 0 2px 8px #000; }
+.strip-body { display:flex; justify-content:center; gap:6px; height:300px; }
+.scale { position:relative; width:22px; margin:20px 0; }
+.scale span { position:absolute; right:0; top:var(--at); transform:translateY(-50%); font-size:9px; color:#8fb0c6; }
+.scale span.zero { color:#fff; font-weight:bold; }
+.vfader { position:relative; width:52px; touch-action:none; cursor:grab; outline:none; user-select:none; -webkit-user-select:none; }
+.vfader input { display:none; }
+.vfader-travel { position:absolute; left:0; right:0; top:20px; bottom:20px; }
+.vfader-travel::before { content:""; position:absolute; left:50%; top:-6px; bottom:-6px; width:8px; margin-left:-4px;
+    background:#000; border:1px solid #3a5468; border-radius:5px; box-shadow:inset 0 0 5px #000; }
+.vfader-travel i { position:absolute; left:6px; right:6px; top:var(--at); height:1px; background:#35536a; }
+.vfader-travel i.zero { left:2px; right:2px; background:#cfeeff; }
+.vfader-cap { position:absolute; left:50%; top:calc((1 - var(--pos, 0)) * 100%); width:48px; height:38px;
+    margin:-19px 0 0 -24px; border-radius:6px; border:1px solid #0b1015;
+    background:linear-gradient(180deg, #f4f8fb 0%, #aab9c4 14%, #55646f 45%, #20292f 50%, #6d7d88 56%, #c3d0d9 88%, #6a7882 100%);
+    box-shadow:0 7px 10px #000b, inset 0 0 0 1px #ffffff55; }
+.vfader-cap::after { content:""; position:absolute; left:4px; right:4px; top:50%; height:3px; margin-top:-1.5px;
+    background:#38d6ff; border-radius:2px; box-shadow:0 0 8px #38d6ff; }
+.vfader.held .vfader-cap, .vfader:focus-visible .vfader-cap { box-shadow:0 0 0 2px #38d6ff, 0 0 18px #38d6ffaa; }
+.led-meter { position:relative; width:12px; margin:20px 0; overflow:hidden; background:#0d1a22; border:1px solid #29465c; border-radius:3px; }
+.led-fill { position:absolute; inset:0; background:linear-gradient(0deg, #17d67a 0%, #9be84c 62%, #ffcf3f 80%, #ff3b3b 96%);
+    clip-path:inset(100% 0 0 0); transition:clip-path .08s linear; }
+.led-meter::after { content:""; position:absolute; inset:0;
+    background:repeating-linear-gradient(0deg, transparent 0 4px, #03080c 4px 6px); }
+.strip-buttons { display:grid; grid-template-columns:1fr 1.25fr; gap:6px; margin-top:12px; }
+.strip-buttons button { margin:0; padding:11px 2px; font-size:11px; background:#18364a; border:1px solid #315b74; color:#d9f3ff; }
+.strip-buttons button.mute.active { background:#d51f2a; border-color:#ff7b82; color:#fff; box-shadow:0 0 14px #ff2f3d99; }
+#inputLink { background:#18364a; border:1px solid #315b74; margin-top:14px; }
+#inputLink.active { background:#087eaa; border-color:#43caff; box-shadow:0 0 12px #38d6ff66; }
+
+/* ===== AS AUDIO DYNAMICS ===== */
+#dynGraph { height:auto; aspect-ratio:1 / 1; }
+.dyn-block { margin-top:14px; padding:12px 8px; background:#0b1723; border:1px solid #29465c; border-radius:10px; }
+.dyn-head { display:flex; align-items:center; justify-content:space-between; padding:0 4px; font-size:12px; font-weight:bold; letter-spacing:1px; color:#cfeeff; }
+.dyn-head button { width:92px; margin:0; padding:9px 4px; font-size:11px; background:#26343f; border:1px solid #45596a; color:#b8c7d2; }
+.dyn-head button.active { background:#0a9460; border-color:#42f0a8; color:#fff; box-shadow:0 0 12px #2ce89a77; }
+.gr { margin:12px 4px 4px; }
+.gr-track { position:relative; height:9px; overflow:hidden; background:#02090d; border:1px solid #29465c; border-radius:5px; }
+.gr-fill { position:absolute; right:0; top:0; bottom:0; width:0; background:linear-gradient(270deg, #ffcf3f, #ff5a36); transition:width .08s linear; }
+.knobs { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px 4px; margin-top:14px; }
+.knob { text-align:center; touch-action:none; cursor:ns-resize; outline:none; user-select:none; -webkit-user-select:none; }
+.knob-dial { position:relative; width:68px; height:68px; margin:0 auto 5px; border-radius:50%;
+    background:conic-gradient(from 225deg, #38d6ff 0deg, #38d6ff calc(var(--pos, 0) * 270deg), #1c303f calc(var(--pos, 0) * 270deg), #1c303f 270deg, transparent 270deg); }
+.knob-cap { position:absolute; inset:7px; border-radius:50%; border:1px solid #0b1015;
+    background:radial-gradient(circle at 35% 28%, #dfe9f0, #71838f 38%, #26313a 78%);
+    box-shadow:0 5px 9px #000a; transform:rotate(calc(-135deg + var(--pos, 0) * 270deg)); }
+.knob-cap::after { content:""; position:absolute; left:50%; top:4px; width:3px; height:14px; margin-left:-1.5px; background:#fff; border-radius:2px; box-shadow:0 0 5px #38d6ff; }
+.knob.held .knob-dial, .knob:focus-visible .knob-dial { box-shadow:0 0 16px #38d6ff99; }
+.knob-name { font-size:9px; letter-spacing:.5px; color:#8fb0c6; }
+.knob-value { margin-top:2px; font:bold 12px monospace; color:#5ff5ff; }
 </style>
+
 </head>
 
 <body>
@@ -549,80 +608,51 @@ h2 {
 
 <div id="inputControlScreen" style="display:none;">
     <div class="section">
-        <div class="section-title">INPUT GAIN CONTROL</div>
-
         <div class="section-title">STEREO INPUT GAIN</div>
 
-<div class="input-fader-panel">
-
-    <div class="input-channel">
-        <div class="section-title">INPUT LEFT (L)</div>
-
-        <div class="input-meter">
-            <div class="input-meter-fill" id="inputMeterL"></div>
-        </div>
-
+<div class="mixer">
+    <div class="strip">
+        <div class="strip-name">INPUT L</div>
         <div class="input-fader-value" id="inputGainLValue">0.0 dB</div>
-
-        <div class="input-fader-wrap">
-            <div class="input-db-scale">
-                <span>+12</span>
-                <span>0</span>
-                <span>-20</span>
-                <span>-40</span>
-                <span>-60</span>
+        <div class="strip-body">
+            <div class="scale"></div>
+            <div class="vfader" tabindex="0" role="slider" aria-label="Gain input L" aria-valuemin="-60" aria-valuemax="12">
+                <div class="vfader-travel"><div class="vfader-cap"></div></div>
+                <input type="range" id="inputGainL" min="-60" max="12" step="0.5" value="0">
             </div>
-
-            <input type="range" class="input-fader"
-                id="inputGainL" min="-60" max="12"
-                step="0.5" value="0">
+            <div class="led-meter"><div class="led-fill" id="inputMeterL"></div></div>
         </div>
-
-        <div class="input-actions">
-            <button type="button" id="inputMuteL">MUTE L</button>
+        <div class="strip-buttons">
+            <button type="button" class="unity">0 dB</button>
+            <button type="button" class="mute" id="inputMuteL">MUTE L</button>
         </div>
     </div>
-
-    <div class="input-channel">
-        <div class="section-title">INPUT RIGHT (R)</div>
-
-        <div class="input-meter">
-            <div class="input-meter-fill" id="inputMeterR"></div>
-        </div>
-
+    <div class="strip">
+        <div class="strip-name">INPUT R</div>
         <div class="input-fader-value" id="inputGainRValue">0.0 dB</div>
-
-        <div class="input-fader-wrap">
-            <div class="input-db-scale">
-                <span>+12</span>
-                <span>0</span>
-                <span>-20</span>
-                <span>-40</span>
-                <span>-60</span>
+        <div class="strip-body">
+            <div class="scale"></div>
+            <div class="vfader" tabindex="0" role="slider" aria-label="Gain input R" aria-valuemin="-60" aria-valuemax="12">
+                <div class="vfader-travel"><div class="vfader-cap"></div></div>
+                <input type="range" id="inputGainR" min="-60" max="12" step="0.5" value="0">
             </div>
-
-            <input type="range" class="input-fader"
-                id="inputGainR" min="-60" max="12"
-                step="0.5" value="0">
+            <div class="led-meter"><div class="led-fill" id="inputMeterR"></div></div>
         </div>
-
-        <div class="input-actions">
-            <button type="button" id="inputMuteR">MUTE R</button>
+        <div class="strip-buttons">
+            <button type="button" class="unity">0 dB</button>
+            <button type="button" class="mute" id="inputMuteR">MUTE R</button>
         </div>
     </div>
-
 </div>
 
 <button type="button" class="input-link" id="inputLink">
     LINK L/R : OFF
 </button>
 
-<div class="small-status">
-    STEREO INPUT • LEFT / RIGHT
-</div>
+<div class="graph-hint">Geser fader ke atas/bawah • tombol 0 dB = kembali normal</div>
 
     </div>
-            </div>
+</div>
 
 <div id="eqScreen" style="display:none;">
     <div class="section">
@@ -657,6 +687,37 @@ h2 {
         <div class="eq-row eq-actions">
             <button type="button" id="eqBypass">BYPASS : OFF</button>
             <button type="button" id="eqReset">RESET EQ</button>
+        </div>
+    </div>
+</div>
+
+<div id="dynScreen" style="display:none;">
+    <div class="section">
+        <div class="section-title">DYNAMICS • STEREO LINK</div>
+
+        <canvas id="dynGraph" class="dsp-graph"></canvas>
+        <div class="graph-hint">Geser T (threshold) kiri/kanan • R (ratio) dan L (limiter) atas/bawah</div>
+
+        <div class="dyn-block">
+            <div class="dyn-head"><span>COMPRESSOR</span><button type="button" id="compOn">OFF</button></div>
+            <div class="gr">
+                <div class="channel-head"><span>GAIN REDUCTION</span><span id="compGrValue">-0.0 dB</span></div>
+                <div class="gr-track"><div class="gr-fill" id="compGrFill"></div></div>
+            </div>
+            <div class="knobs" id="compKnobs"></div>
+        </div>
+
+        <div class="dyn-block">
+            <div class="dyn-head"><span>LIMITER</span><button type="button" id="limiterOn">OFF</button></div>
+            <div class="gr">
+                <div class="channel-head"><span>GAIN REDUCTION</span><span id="limiterGrValue">-0.0 dB</span></div>
+                <div class="gr-track"><div class="gr-fill" id="limiterGrFill"></div></div>
+            </div>
+            <div class="knobs" id="limiterKnobs"></div>
+        </div>
+
+        <div class="eq-row">
+            <button type="button" id="dynReset">RESET DYNAMICS</button>
         </div>
     </div>
 </div>
@@ -758,6 +819,9 @@ function showMenu(menu, button) {
 
     const output = document.getElementById("outputScreen");
 
+    const dyn = document.getElementById("dynScreen");
+
+    if (dyn) dyn.style.display = "none";
     if (eq) eq.style.display = "none";
     if (output) output.style.display = "none";
     if (home) home.style.display = "none";
@@ -778,6 +842,12 @@ function showMenu(menu, button) {
         window.drawEqGraph();
         if (status) {
             status.textContent = "AS AUDIO EQ - STEREO READY";
+        }
+    } else if (menu === "DYNAMICS") {
+        if (dyn) dyn.style.display = "block";
+        window.drawDynGraph();
+        if (status) {
+            status.textContent = "AS AUDIO DYNAMICS - STEREO READY";
         }
     } else if (menu === "OUTPUT") {
         if (output) output.style.display = "block";
@@ -1071,6 +1141,12 @@ function startNativeMp3StereoMeter() {
             Math.min(100, r * 500) + "%";
 
         setInputMeters(l, r);
+
+        if (Android.getCompReduction && Android.getLimiterReduction &&
+            window.setDynMeters) {
+            window.setDynMeters(
+                Android.getCompReduction(), Android.getLimiterReduction());
+        }
     }, 80);
 }
 
@@ -1078,8 +1154,9 @@ function startNativeMp3StereoMeter() {
 function setInputMeters(l, r) {
     [["inputMeterL", l], ["inputMeterR", r]].forEach(([id, level]) => {
         const db = level > 0 ? 20 * Math.log10(level) : -60;
-        document.getElementById(id).style.width =
-            Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + "%";
+        const percent = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+        document.getElementById(id).style.clipPath =
+            "inset(" + (100 - percent) + "% 0 0 0)";
     });
 }
 
@@ -1089,6 +1166,7 @@ function stopNativeMp3StereoMeter() {
         nativeMp3MeterTimer = null;
     }
     setInputMeters(0, 0);
+    if (window.setDynMeters) window.setDynMeters(0, 0);
 }
 audioPlayer.addEventListener("play", startMp3StereoMeter);
 audioPlayer.addEventListener("pause", stopMp3StereoMeter);
@@ -1135,6 +1213,7 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     }
 
     function updateValue(fader, display) {
+        if (window.syncFaders) window.syncFaders();
         display.textContent = Number(fader.value).toFixed(1) + " dB";
     }
 
@@ -1361,6 +1440,37 @@ const ASGraph = (() => {
 
     return { create, biquadDb, formatFreq, toFreq, toPos, clamp };
 })();
+
+// ===== AS AUDIO KONTROL SERET (fader dan knob) =====
+// Geser relatif: menyentuh saja tidak mengubah nilai, jadi volume tidak melompat
+function asDragControl(element, pixelsForFullRange, get, set, step) {
+    let drag = null;
+    element.addEventListener("pointerdown", e => {
+        if (drag) return;
+        e.preventDefault();
+        element.setPointerCapture(e.pointerId);
+        element.classList.add("held");
+        drag = { id: e.pointerId, y: e.clientY, start: get() };
+    });
+    element.addEventListener("pointermove", e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        set(drag.start + (drag.y - e.clientY) / pixelsForFullRange());
+    });
+    const end = e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        drag = null;
+        element.classList.remove("held");
+    };
+    element.addEventListener("pointerup", end);
+    element.addEventListener("pointercancel", end);
+    element.addEventListener("lostpointercapture", end);
+    element.addEventListener("keydown", e => {
+        const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+        if (!direction) return;
+        e.preventDefault();
+        set(get() + direction * step);
+    });
+}
 
 // ===== AS AUDIO PARAMETRIC EQ UI =====
 (() => {
@@ -1652,6 +1762,313 @@ const ASGraph = (() => {
     refresh();
 })();
 // ===== END CROSSOVER UI =====
+
+// ===== AS AUDIO TAMPILAN FADER INPUT =====
+(() => {
+    const MIN = -60, MAX = 12, RANGE = MAX - MIN;
+    const at = db => (MAX - db) / RANGE * 100 + "%";
+
+    document.querySelectorAll(".strip").forEach(strip => {
+        const fader = strip.querySelector(".vfader");
+        const input = fader.querySelector("input");
+        const travel = fader.querySelector(".vfader-travel");
+
+        [12, 6, 0, -6, -12, -24, -36, -48, -60].forEach(db => {
+            const label = document.createElement("span");
+            label.textContent = (db > 0 ? "+" : "") + db;
+            label.style.setProperty("--at", at(db));
+            const tick = document.createElement("i");
+            tick.style.setProperty("--at", at(db));
+            if (db === 0) label.className = tick.className = "zero";
+            strip.querySelector(".scale").appendChild(label);
+            travel.insertBefore(tick, travel.firstChild);
+        });
+
+        // Ubah nilai lalu kirim event "input" supaya logika gain/link tetap dipakai
+        const setValue = db => {
+            const previous = input.value;
+            input.value = Math.max(MIN, Math.min(MAX, Math.round(db * 2) / 2));
+            if (input.value !== previous) {
+                input.dispatchEvent(new Event("input"));
+            }
+        };
+
+        asDragControl(fader,
+            () => travel.clientHeight,
+            () => (Number(input.value) - MIN) / RANGE,
+            position => setValue(MIN + position * RANGE),
+            0.5 / RANGE);
+
+        strip.querySelector(".unity").onclick = () => setValue(0);
+    });
+
+    // Gambar ulang posisi kepala fader (dipanggil juga saat LINK menyalin nilai)
+    window.syncFaders = () => document.querySelectorAll(".vfader").forEach(fader => {
+        const value = Number(fader.querySelector("input").value);
+        fader.style.setProperty("--pos", (value - MIN) / RANGE);
+        fader.setAttribute("aria-valuenow", value);
+    });
+    window.syncFaders();
+})();
+
+// ===== AS AUDIO DYNAMICS UI =====
+(() => {
+    const defaults = () => ({
+        comp: { on: false, threshold: -18, ratio: 3, attack: 10, release: 150, makeup: 0 },
+        limiter: { on: false, ceiling: -3, release: 100 }
+    });
+    const state = defaults();
+    const el = id => document.getElementById(id);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const native = name => window.Android && Android[name];
+
+    const db = v => v.toFixed(1) + " dB";
+    const ms = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ms";
+
+    // [grup, kunci, nama, min, max, langkah, logaritmik, format]
+    const KNOBS = [
+        ["comp", "threshold", "THRESHOLD", -60, 0, 0.5, false, db],
+        ["comp", "ratio", "RATIO", 1, 20, 0.1, true, v => v.toFixed(1) + " : 1"],
+        ["comp", "makeup", "MAKEUP", 0, 12, 0.5, false, db],
+        ["comp", "attack", "ATTACK", 0.1, 200, 0.1, true, ms],
+        ["comp", "release", "RELEASE", 10, 1000, 1, true, ms],
+        ["limiter", "ceiling", "BATAS", -24, 0, 0.5, false, db],
+        ["limiter", "release", "RELEASE", 10, 1000, 1, true, ms]
+    ];
+    const knobs = [];
+
+    function send(group) {
+        const p = state[group];
+        if (group === "comp") {
+            if (native("setCompressor")) {
+                Android.setCompressor(p.on, p.threshold, p.ratio,
+                    p.attack, p.release, p.makeup);
+            }
+        } else if (native("setLimiter")) {
+            Android.setLimiter(p.on, p.ceiling, p.release);
+        }
+    }
+
+    function change(group, key, value) {
+        const spec = KNOBS.find(k => k[0] === group && k[1] === key);
+        if (spec) {
+            const [, , , min, max, step] = spec;
+            value = +(Math.round(clamp(value, min, max) / step) * step).toFixed(1);
+        }
+        if (state[group][key] === value) return;
+        state[group][key] = value;
+        send(group);
+        refresh();
+    }
+
+    KNOBS.forEach(([group, key, name, min, max, step, log, format]) => {
+        const knob = document.createElement("div");
+        knob.className = "knob";
+        knob.id = "knob-" + group + "-" + key;
+        knob.tabIndex = 0;
+        knob.setAttribute("role", "slider");
+        knob.setAttribute("aria-label", group + " " + name);
+        knob.innerHTML = '<div class="knob-dial"><div class="knob-cap"></div></div>' +
+            '<div class="knob-name">' + name + '</div><div class="knob-value"></div>';
+        el(group + "Knobs").appendChild(knob);
+
+        const toPosition = v => log
+            ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
+        const fromPosition = p => log
+            ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+        // posisi mentah disimpan supaya geseran kecil tidak hilang karena pembulatan
+        asDragControl(knob, () => 200,
+            () => toPosition(state[group][key]),
+            p => change(group, key, fromPosition(clamp(p, 0, 1))),
+            0.02);
+
+        knobs.push(() => {
+            const value = state[group][key];
+            knob.style.setProperty("--pos", toPosition(value));
+            knob.querySelector(".knob-value").textContent = format(value);
+            knob.setAttribute("aria-valuetext", format(value));
+        });
+    });
+
+    // ----- Kurva transfer: masukan (mendatar) -> keluaran (tegak) -----
+    const MIN_IN = -60, MIN_OUT = -60, MAX_OUT = 12;
+    const canvas = el("dynGraph");
+    let width = 0, height = 0, selected = "T";
+    const PAD = 16;
+    const x = v => PAD + (v - MIN_IN) / -MIN_IN * (width - 2 * PAD);
+    const y = v => PAD + (MAX_OUT - v) / (MAX_OUT - MIN_OUT) * (height - 2 * PAD);
+
+    function compOut(input) {
+        const c = state.comp;
+        if (!c.on) return input;
+        const over = input - c.threshold;
+        const slope = 1 - 1 / c.ratio;
+        let reduction = 0;
+        if (over >= 3) reduction = slope * over;
+        else if (over > -3) reduction = slope * (over + 3) * (over + 3) / 12;
+        return input - reduction + c.makeup;
+    }
+
+    const totalOut = input => state.limiter.on
+        ? Math.min(compOut(input), state.limiter.ceiling) : compOut(input);
+
+    // Titik sentuh: T = threshold, R = ratio, L = batas limiter
+    function nodes() {
+        return [
+            { key: "T", x: x(state.comp.threshold), y: y(totalOut(state.comp.threshold)),
+              color: "#ffb347", on: state.comp.on },
+            { key: "R", x: x(0), y: y(totalOut(0)), color: "#c58bff", on: state.comp.on },
+            { key: "L", x: x(-30), y: y(state.limiter.ceiling), color: "#ff5f6d",
+              on: state.limiter.on }
+        ];
+    }
+
+    window.drawDynGraph = function() {
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        if (!width) return;
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = width * ratio;
+        canvas.height = height * ratio;
+        const g = canvas.getContext("2d");
+        g.scale(ratio, ratio);
+        const line = (x1, y1, x2, y2, color) => {
+            g.strokeStyle = color;
+            g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        };
+
+        g.font = "9px Arial";
+        g.lineWidth = 1;
+        for (let v = -60; v <= 12; v += 12) {
+            line(0, y(v), width, y(v), v === 0 ? "#3c6079" : "#162d3f");
+            g.fillStyle = "#6e9ab5";
+            g.fillText(v, 3, y(v) - 2);
+        }
+        for (let v = -48; v <= 0; v += 12) {
+            line(x(v), 0, x(v), height, "#162d3f");
+            g.fillStyle = "#6e9ab5";
+            g.fillText(v, x(v) - 14, height - 3);
+        }
+
+        g.setLineDash([4, 4]);
+        line(x(-60), y(-60), x(0), y(0), "#56636e"); // tanpa proses
+        if (state.limiter.on) {
+            line(0, y(state.limiter.ceiling), width, y(state.limiter.ceiling), "#ff5f6d");
+        }
+        g.setLineDash([]);
+
+        const path = () => {
+            g.beginPath();
+            for (let v = MIN_IN; v <= 0; v += 0.5) {
+                const py = y(clamp(totalOut(v), MIN_OUT - 6, MAX_OUT));
+                if (v === MIN_IN) g.moveTo(x(v), py); else g.lineTo(x(v), py);
+            }
+        };
+        path();
+        g.lineTo(x(0), y(MIN_OUT));
+        g.lineTo(x(MIN_IN), y(MIN_OUT));
+        g.closePath();
+        g.fillStyle = "rgba(32,186,255,0.16)";
+        g.fill();
+        path();
+        g.save();
+        g.shadowColor = "#43caff"; g.shadowBlur = 8;
+        g.strokeStyle = "#43caff"; g.lineWidth = 3;
+        g.stroke();
+        g.restore();
+
+        nodes().forEach(n => {
+            g.beginPath(); g.arc(n.x, n.y, 10, 0, 2 * Math.PI);
+            g.fillStyle = n.on ? n.color : "#6b7780";
+            g.fill();
+            g.lineWidth = n.key === selected ? 2.5 : 1;
+            g.strokeStyle = n.key === selected ? "#fff" : "#06101a";
+            g.stroke();
+            g.fillStyle = "#06101a";
+            g.font = "bold 10px Arial";
+            g.textAlign = "center"; g.textBaseline = "middle";
+            g.fillText(n.key, n.x, n.y + 0.5);
+            g.textAlign = "start"; g.textBaseline = "alphabetic";
+        });
+    };
+
+    let drag = null;
+    const point = e => {
+        const r = canvas.getBoundingClientRect();
+        return [e.clientX - r.left - canvas.clientLeft, e.clientY - r.top - canvas.clientTop];
+    };
+    canvas.addEventListener("pointerdown", e => {
+        if (drag) return;
+        const [px, py] = point(e);
+        const best = nodes()
+            .map(n => ({ n: n, d: Math.hypot(n.x - px, n.y - py) }))
+            .filter(i => i.d < 30)
+            .sort((a, b) => a.d - b.d)[0];
+        if (!best) return;
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        selected = best.n.key;
+        drag = { id: e.pointerId, key: selected, x: px, y: py, moved: false,
+            threshold: state.comp.threshold, ratio: state.comp.ratio,
+            ceiling: state.limiter.ceiling };
+        window.drawDynGraph();
+    });
+    canvas.addEventListener("pointermove", e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const [px, py] = point(e);
+        if (!drag.moved && Math.hypot(px - drag.x, py - drag.y) < 5) return;
+        drag.moved = true;
+        const dx = (px - drag.x) / (width - 2 * PAD) * -MIN_IN;
+        const dy = (drag.y - py) / (height - 2 * PAD) * (MAX_OUT - MIN_OUT);
+        if (drag.key === "T") {
+            change("comp", "threshold", drag.threshold + dx);
+        } else if (drag.key === "L") {
+            change("limiter", "ceiling", drag.ceiling + dy);
+        } else {
+            // titik R diseret ke bawah = ratio makin besar
+            change("comp", "ratio", drag.ratio * Math.pow(20, -dy / 24));
+        }
+    });
+    const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("lostpointercapture", end);
+
+    function refresh() {
+        [["comp", "compOn"], ["limiter", "limiterOn"]].forEach(([group, id]) => {
+            el(id).classList.toggle("active", state[group].on);
+            el(id).textContent = state[group].on ? "ON" : "OFF";
+        });
+        knobs.forEach(update => update());
+        window.drawDynGraph();
+    }
+
+    el("compOn").onclick = () => change("comp", "on", !state.comp.on);
+    el("limiterOn").onclick = () => change("limiter", "on", !state.limiter.on);
+    el("dynReset").onclick = () => {
+        if (!window.confirm(
+            "Reset dynamics? Compressor dan limiter akan OFF.")) return;
+        Object.assign(state, defaults());
+        send("comp");
+        send("limiter");
+        refresh();
+    };
+
+    // Meter gain reduction, skala penuh 24 dB
+    window.setDynMeters = function(comp, limiter) {
+        [["comp", comp], ["limiter", limiter]].forEach(([group, value]) => {
+            el(group + "GrFill").style.width = clamp(value / 24 * 100, 0, 100) + "%";
+            el(group + "GrValue").textContent = "-" + Math.max(0, value).toFixed(1) + " dB";
+        });
+    };
+
+    window.addEventListener("resize", () => window.drawDynGraph());
+    send("comp");
+    send("limiter");
+    refresh();
+})();
+// ===== END DYNAMICS UI =====
 </script>
 </body>
 </html>
