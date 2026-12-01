@@ -290,6 +290,11 @@ private fun previousNativeMp3() {
 
     inner class AndroidBridge {
     @JavascriptInterface
+    fun setCrossover(channel: Int, filter: Int, type: Int, freq: Float) {
+        NativeDsp.setCrossover(channel, filter, type, freq)
+    }
+
+    @JavascriptInterface
     fun setEqBand(channel: Int, band: Int, freq: Float, gainDb: Float, q: Float) {
         NativeDsp.setEqBand(channel, band, freq, gainDb, q)
     }
