@@ -112,6 +112,132 @@ struct XoFilter {
     }
 };
 
+// ===== DYNAMICS: compressor + limiter (stereo link) =====
+class Dynamics {
+public:
+    void setCompressor(bool on, float thresholdDb, float ratio,
+                       float attackMs, float releaseMs, float makeupDb) {
+        mCompOn.store(on);
+        mThreshold.store(limit(thresholdDb, -60.0f, 0.0f));
+        mRatio.store(limit(ratio, 1.0f, 20.0f));
+        mAttackMs.store(limit(attackMs, 0.1f, 200.0f));
+        mReleaseMs.store(limit(releaseMs, 10.0f, 1000.0f));
+        mMakeup.store(limit(makeupDb, 0.0f, 12.0f));
+    }
+
+    void setLimiter(bool on, float ceilingDb, float releaseMs) {
+        mLimitOn.store(on);
+        mCeiling.store(limit(ceilingDb, -24.0f, 0.0f));
+        mLimitReleaseMs.store(limit(releaseMs, 10.0f, 1000.0f));
+    }
+
+    float compReductionDb() const { return mCompMeter.load(); }
+    float limitReductionDb() const { return mLimitMeter.load(); }
+
+    void reset(float sampleRate) {
+        mRate = sampleRate;
+        mReduction = 0.0f;
+        mLimitGain = 1.0f;
+        mMakeupNow = mCompOn.load() ? mMakeup.load() : 0.0f;
+        clearMeters();
+        prepare();
+    }
+
+    void clearMeters() {
+        mCompMeter.store(0.0f);
+        mLimitMeter.store(0.0f);
+    }
+
+    // Dipanggil sekali di awal tiap callback audio
+    void prepare() {
+        mNowCompOn = mCompOn.load(std::memory_order_relaxed);
+        mNowThreshold = mThreshold.load(std::memory_order_relaxed);
+        mNowSlope = 1.0f - 1.0f / mRatio.load(std::memory_order_relaxed);
+        mAttackCoef = coef(mAttackMs.load(std::memory_order_relaxed));
+        mReleaseCoef = coef(mReleaseMs.load(std::memory_order_relaxed));
+        mMakeupTarget = mNowCompOn
+                ? mMakeup.load(std::memory_order_relaxed) : 0.0f;
+        mNowLimitOn = mLimitOn.load(std::memory_order_relaxed);
+        mNowCeiling = std::pow(10.0f,
+                mCeiling.load(std::memory_order_relaxed) / 20.0f);
+        mLimitCoef = coef(mLimitReleaseMs.load(std::memory_order_relaxed));
+        mSwitchCoef = coef(20.0f);
+        mPeakReduction = 0.0f;
+        mMinLimitGain = 1.0f;
+    }
+
+    void process(float& left, float& right) {
+        // --- Compressor (knee lembut 6 dB) ---
+        float wanted = 0.0f;
+        if (mNowCompOn) {
+            const float peak = std::max(std::fabs(left), std::fabs(right));
+            const float over =
+                    20.0f * std::log10(peak + 1.0e-9f) - mNowThreshold;
+            if (over >= 3.0f) {
+                wanted = mNowSlope * over;
+            } else if (over > -3.0f) {
+                wanted = mNowSlope * (over + 3.0f) * (over + 3.0f) / 12.0f;
+            }
+        }
+        const float step = !mNowCompOn ? mSwitchCoef
+                : (wanted > mReduction ? mAttackCoef : mReleaseCoef);
+        mReduction += (wanted - mReduction) * step;
+        mMakeupNow += (mMakeupTarget - mMakeupNow) * mSwitchCoef;
+        const float compGain =
+                std::pow(10.0f, (mMakeupNow - mReduction) / 20.0f);
+        left *= compGain;
+        right *= compGain;
+        mPeakReduction = std::max(mPeakReduction, mReduction);
+
+        // --- Limiter: attack seketika, jadi puncak tidak lewat batas ---
+        const float peak = std::max(std::fabs(left), std::fabs(right));
+        const float needed = (mNowLimitOn && peak > mNowCeiling)
+                ? mNowCeiling / peak : 1.0f;
+        if (needed < mLimitGain) {
+            mLimitGain = needed;
+        } else {
+            mLimitGain += (needed - mLimitGain) * mLimitCoef;
+        }
+        left *= mLimitGain;
+        right *= mLimitGain;
+        mMinLimitGain = std::min(mMinLimitGain, mLimitGain);
+    }
+
+    void publish() {
+        mCompMeter.store(mPeakReduction, std::memory_order_relaxed);
+        mLimitMeter.store(-20.0f * std::log10(std::max(mMinLimitGain, 1.0e-6f)),
+                std::memory_order_relaxed);
+    }
+
+private:
+    static float limit(float v, float low, float high) {
+        return std::max(low, std::min(high, v));
+    }
+    float coef(float ms) const {
+        return 1.0f - std::exp(-1.0f / (ms * 0.001f * mRate));
+    }
+
+    std::atomic<bool> mCompOn{false};
+    std::atomic<bool> mLimitOn{false};
+    std::atomic<float> mThreshold{-18.0f};
+    std::atomic<float> mRatio{3.0f};
+    std::atomic<float> mAttackMs{10.0f};
+    std::atomic<float> mReleaseMs{150.0f};
+    std::atomic<float> mMakeup{0.0f};
+    std::atomic<float> mCeiling{-3.0f};
+    std::atomic<float> mLimitReleaseMs{100.0f};
+    std::atomic<float> mCompMeter{0.0f};
+    std::atomic<float> mLimitMeter{0.0f};
+
+    float mRate = 48000.0f;
+    float mReduction = 0.0f, mMakeupNow = 0.0f, mLimitGain = 1.0f;
+    bool mNowCompOn = false, mNowLimitOn = false;
+    float mNowThreshold = -18.0f, mNowSlope = 0.0f, mNowCeiling = 1.0f;
+    float mAttackCoef = 1.0f, mReleaseCoef = 1.0f, mLimitCoef = 1.0f;
+    float mSwitchCoef = 1.0f, mMakeupTarget = 0.0f;
+    float mPeakReduction = 0.0f, mMinLimitGain = 1.0f;
+};
+
 class PcmEngine : public oboe::AudioStreamDataCallback {
 public:
     PcmEngine() {
@@ -127,6 +253,8 @@ public:
         t.gainDb.store(std::max(-12.0f, std::min(12.0f, gainDb)));
         t.q.store(std::max(0.3f, std::min(10.0f, q)));
     }
+
+    Dynamics& dynamics() { return mDynamics; }
 
     // filter: 0 = HPF, 1 = LPF
     void setCrossover(int channel, int filter, int type, float freq) {
@@ -161,6 +289,7 @@ public:
         mEqSmoothing = 1.0f - std::exp(-kEqBlock / (0.02f * mSampleRate));
         resetEqLocked();
         resetXoLocked();
+        mDynamics.reset(mSampleRate);
 
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
@@ -257,6 +386,7 @@ float rightLevel() const {
     mRightLevel.store(0.0f, std::memory_order_relaxed);
 
     closeLocked();
+    mDynamics.clearMeters();
     }
     oboe::DataCallbackResult onAudioReady(
             oboe::AudioStream*,
@@ -279,6 +409,8 @@ float rightLevel() const {
         float leftSum = 0.0f;
         float rightSum = 0.0f;
 
+        mDynamics.prepare();
+
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
 
@@ -291,7 +423,7 @@ float rightLevel() const {
             mCurrentGainL += (targetL - mCurrentGainL) * mSmoothing;
             mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
 
-            // Urutan: input gain -> EQ -> crossover -> pembatas keras
+            // Urutan: input gain -> EQ -> crossover -> dynamics -> pembatas keras
             float sampleL = mBuffer[index * 2] * mCurrentGainL;
             float sampleR = mBuffer[index * 2 + 1] * mCurrentGainR;
 
@@ -303,6 +435,8 @@ float rightLevel() const {
             sampleL = processXo(0, sampleL);
             sampleR = processXo(1, sampleR);
 
+            mDynamics.process(sampleL, sampleR);
+
             const float left = std::max(-1.0f, std::min(1.0f, sampleL));
             const float right = std::max(-1.0f, std::min(1.0f, sampleR));
 
@@ -312,7 +446,9 @@ float rightLevel() const {
             rightSum += right * right;
         }
 
-        // Meter membaca sinyal sesudah fader
+        mDynamics.publish();
+
+        // Meter membaca sinyal akhir (sesudah semua proses)
         mLeftLevel.store(
                 framesToRead > 0 ? std::sqrt(leftSum / framesToRead) : 0.0f,
                 std::memory_order_relaxed);
@@ -395,6 +531,7 @@ private:
         }
     }
 
+    Dynamics mDynamics;
     std::array<std::array<XoTarget, 2>, 2> mXoTarget;
     std::array<std::array<XoFilter, 2>, 2> mXo;
     std::array<float, 2> mXoFade{{1.0f, 1.0f}};
@@ -499,6 +636,48 @@ Java_com_asaudio_dlms_NativeDsp_setEqBand(
         jfloat gainDb,
         jfloat q) {
     gPcmEngine.setEqBand(channel, band, freq, gainDb, q);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setCompressor(
+        JNIEnv*,
+        jobject,
+        jboolean on,
+        jfloat thresholdDb,
+        jfloat ratio,
+        jfloat attackMs,
+        jfloat releaseMs,
+        jfloat makeupDb) {
+    gPcmEngine.dynamics().setCompressor(
+            on == JNI_TRUE, thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setLimiter(
+        JNIEnv*,
+        jobject,
+        jboolean on,
+        jfloat ceilingDb,
+        jfloat releaseMs) {
+    gPcmEngine.dynamics().setLimiter(on == JNI_TRUE, ceilingDb, releaseMs);
+}
+
+extern "C"
+JNIEXPORT jfloat JNICALL
+Java_com_asaudio_dlms_NativeDsp_getCompReduction(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.dynamics().compReductionDb();
+}
+
+extern "C"
+JNIEXPORT jfloat JNICALL
+Java_com_asaudio_dlms_NativeDsp_getLimiterReduction(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.dynamics().limitReductionDb();
 }
 
 extern "C"
