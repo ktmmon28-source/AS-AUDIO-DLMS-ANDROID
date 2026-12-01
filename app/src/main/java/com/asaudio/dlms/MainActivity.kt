@@ -1,6 +1,7 @@
 
 package com.asaudio.dlms
-
+import android.util.Log
+import android.widget.Toast
 import android.Manifest
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -18,10 +19,14 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
-
+import android.app.AlertDialog
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private lateinit var nativeMp3Player: Mp3NativePlayer
+
+private var nativeMp3Uris = mutableListOf<Uri>()
+private var nativeMp3CurrentIndex = -1
     private lateinit var projectionManager: MediaProjectionManager
     private var receiverRegistered = false
 
@@ -60,12 +65,37 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
+        try {
+            val dspStatus = NativeDsp.getEngineStatus()
+            Log.i("AS_AUDIO_DSP", dspStatus)
+            Toast.makeText(this, dspStatus, Toast.LENGTH_LONG).show()
+        } catch (e: LinkageError) {
+            Log.e("AS_AUDIO_DSP", "Native DSP library error", e)
+            Toast.makeText(this, "Native DSP library error", Toast.LENGTH_LONG).show()
+        }
         projectionManager =
             getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-
+        
         webView = WebView(this)
-
+        nativeMp3Player = Mp3NativePlayer(
+    context = this,
+    onStatus = { message ->
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.onNativeMp3Status(${JSONObject.quote(message)});",
+                null
+            )
+        }
+    },
+    onError = { message ->
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.onNativeMp3Error(${JSONObject.quote(message)});",
+                null
+            )
+        }
+    }
+)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
@@ -109,8 +139,136 @@ class MainActivity : Activity() {
         registerCaptureReceiver()
 
         webView.loadUrl("file:///android_asset/index.html")
+        AlertDialog.Builder(this)
+    .setTitle("AS AUDIO NATIVE DSP")
+    .setMessage("Jalankan tes suara stereo 440 Hz selama 2 detik?")
+    .setPositiveButton("PUTAR TES") { _, _ ->
+        val started = try {
+            runPcmEngineTest()
+        } catch (e: LinkageError) {
+            Log.e("AS_AUDIO_DSP", "Test tone error", e)
+            false
+        }
+
+        Toast.makeText(
+            this,
+            if (started) "Tes suara dimulai" else "Gagal membuka audio output",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+    .setNegativeButton("NANTI", null)
+    .show()
+    }
+private fun runPcmEngineTest(): Boolean {
+    NativeDsp.stopTestTone()
+
+    if (!NativeDsp.startPcmStream(48000)) {
+        Toast.makeText(this, "PCM stream gagal dibuka", Toast.LENGTH_LONG).show()
+        return false
     }
 
+    Toast.makeText(this, "Tes PCM stereo dimulai", Toast.LENGTH_SHORT).show()
+
+    Thread({
+        try {
+            val sampleRate = 48000
+            val channels = 2
+            val bufferFrames = 1024
+            val samples = ShortArray(bufferFrames * channels)
+
+            var phase = 0.0
+            val phaseStep = 2.0 * Math.PI * 440.0 / sampleRate
+            var remainingFrames = sampleRate * 2
+
+            while (remainingFrames > 0) {
+                val frames = minOf(bufferFrames, remainingFrames)
+
+                for (i in 0 until frames) {
+                    val value = (12000.0 * kotlin.math.sin(phase)).toInt().toShort()
+                    samples[i * 2] = value
+                    samples[i * 2 + 1] = value
+
+                    phase += phaseStep
+                    if (phase >= 2.0 * Math.PI) {
+                        phase -= 2.0 * Math.PI
+                    }
+                }
+
+                var offset = 0
+                val sampleCount = frames * channels
+
+                while (offset < sampleCount) {
+                    val written = NativeDsp.writePcm(
+                        samples, offset, sampleCount - offset, channels
+                    )
+
+                    if (written > 0) {
+                        offset += written * channels
+                    } else {
+                        Thread.sleep(2)
+                    }
+                }
+
+                remainingFrames -= frames
+            }
+
+            while (NativeDsp.getPcmQueuedFrames() > 0) {
+                Thread.sleep(5)
+            }
+        } catch (e: Exception) {
+            Log.e("AS_AUDIO_DSP", "PCM test failed", e)
+        } finally {
+            NativeDsp.stopPcmStream()
+        }
+    }, "ASAudioPcmTest").start()
+
+return true
+}
+private fun playNativeMp3(index: Int) {
+    if (index < 0 || index >= nativeMp3Uris.size) {
+        return
+    }
+
+    nativeMp3CurrentIndex = index
+
+    val uri = nativeMp3Uris[index]
+
+    Thread({
+        nativeMp3Player.play(uri)
+    }, "ASAudio-MP3-Control").start()
+}
+
+
+private fun pauseNativeMp3() {
+    nativeMp3Player.pause()
+}
+
+private fun resumeNativeMp3() {
+    nativeMp3Player.resume()
+}
+
+private fun stopNativeMp3() {
+    nativeMp3Player.stop()
+}
+
+private fun nextNativeMp3() {
+    if (nativeMp3Uris.isEmpty()) return
+
+    val nextIndex =
+        (nativeMp3CurrentIndex + 1) % nativeMp3Uris.size
+
+    playNativeMp3(nextIndex)
+}
+
+private fun previousNativeMp3() {
+    if (nativeMp3Uris.isEmpty()) return
+
+    val previousIndex =
+        (nativeMp3CurrentIndex - 1 + nativeMp3Uris.size) %
+        nativeMp3Uris.size
+
+    playNativeMp3(previousIndex)
+}
     private fun registerCaptureReceiver() {
         val filter = IntentFilter(
             AudioCaptureService.ACTION_CAPTURE_STATUS
@@ -131,7 +289,40 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidBridge {
+    @JavascriptInterface
+fun playMp3(index: Int) {
+    runOnUiThread {
+        playNativeMp3(index)
+    }
+}
 
+@JavascriptInterface
+fun pauseMp3() {
+    runOnUiThread {
+        pauseNativeMp3()
+    }
+}
+
+@JavascriptInterface
+fun resumeMp3() {
+    runOnUiThread {
+        resumeNativeMp3()
+    }
+}
+
+@JavascriptInterface
+fun nextMp3() {
+    runOnUiThread {
+        nextNativeMp3()
+    }
+}
+
+@JavascriptInterface
+fun previousMp3() {
+    runOnUiThread {
+        previousNativeMp3()
+    }
+}
         @JavascriptInterface
         fun requestAudioCapture() {
             runOnUiThread {
@@ -147,8 +338,17 @@ class MainActivity : Activity() {
                 }
             }
         }
-    }
 
+  @JavascriptInterface
+fun getMp3LeftLevel(): Float {
+    return NativeDsp.getPcmLeftLevel()
+}
+
+@JavascriptInterface
+fun getMp3RightLevel(): Float {
+    return NativeDsp.getPcmRightLevel()
+}
+    }
     private fun requestProjectionPermission() {
         val captureIntent =
             projectionManager.createScreenCaptureIntent()
@@ -213,10 +413,25 @@ class MainActivity : Activity() {
                 } else {
                     null
                 }
+    if (results != null) {
+    nativeMp3Uris.clear()
+    nativeMp3Uris.addAll(results)
+    nativeMp3CurrentIndex = 0
 
-            filePathCallback?.onReceiveValue(results)
-            filePathCallback = null
-            return
+    results.forEach { uri ->
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+    }
+}
+
+filePathCallback?.onReceiveValue(results)
+filePathCallback = null
+return
         }
 
         if (requestCode == REQUEST_CAPTURE_PERMISSION) {
@@ -249,15 +464,17 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        filePathCallback?.onReceiveValue(null)
-        filePathCallback = null
+    nativeMp3Player.stop()
 
-        if (receiverRegistered) {
-            unregisterReceiver(captureStatusReceiver)
-            receiverRegistered = false
-        }
+    filePathCallback?.onReceiveValue(null)
+    filePathCallback = null
 
-        super.onDestroy()
+    if (receiverRegistered) {
+        unregisterReceiver(captureStatusReceiver)
+        receiverRegistered = false
+    }
+
+    super.onDestroy()
     }
 
     override fun onBackPressed() {
