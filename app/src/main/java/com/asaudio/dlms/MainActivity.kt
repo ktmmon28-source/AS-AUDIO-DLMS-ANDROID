@@ -290,6 +290,29 @@ private fun previousNativeMp3() {
 
     inner class AndroidBridge {
     @JavascriptInterface
+    fun setCompressor(
+        on: Boolean,
+        thresholdDb: Float,
+        ratio: Float,
+        attackMs: Float,
+        releaseMs: Float,
+        makeupDb: Float
+    ) {
+        NativeDsp.setCompressor(on, thresholdDb, ratio, attackMs, releaseMs, makeupDb)
+    }
+
+    @JavascriptInterface
+    fun setLimiter(on: Boolean, ceilingDb: Float, releaseMs: Float) {
+        NativeDsp.setLimiter(on, ceilingDb, releaseMs)
+    }
+
+    @JavascriptInterface
+    fun getCompReduction(): Float = NativeDsp.getCompReduction()
+
+    @JavascriptInterface
+    fun getLimiterReduction(): Float = NativeDsp.getLimiterReduction()
+
+    @JavascriptInterface
     fun setCrossover(channel: Int, filter: Int, type: Int, freq: Float) {
         NativeDsp.setCrossover(channel, filter, type, freq)
     }
