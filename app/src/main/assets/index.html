@@ -427,6 +427,17 @@ h2 {
     margin-top: 12px;
     width: 100%;
         }
+
+/* ===== AS AUDIO PARAMETRIC EQ ===== */
+#eqGraph { display:block; width:100%; height:170px; background:#06101a; border:1px solid #29465c; border-radius:8px; }
+.eq-row { display:grid; gap:6px; margin-top:10px; }
+.eq-row button { margin:0; padding:10px 2px; font-size:11px; background:#18364a; border:1px solid #315b74; color:#d9f3ff; }
+.eq-row button.active { background:#087eaa; border-color:#43caff; color:#fff; }
+.eq-channels { grid-template-columns:1fr 1fr 1.3fr; }
+.eq-bands { grid-template-columns:repeat(5, 1fr); }
+.eq-actions { grid-template-columns:1fr 1fr; }
+.eq-control { margin-top:16px; }
+.eq-control input { width:100%; height:30px; accent-color:#35c5ff; }
 </style>
 </head>
 
@@ -608,6 +619,42 @@ h2 {
     </div>
             </div>
 
+<div id="eqScreen" style="display:none;">
+    <div class="section">
+        <div class="section-title">PARAMETRIC EQ • 5 BAND</div>
+
+        <canvas id="eqGraph"></canvas>
+
+        <div class="eq-row eq-channels">
+            <button type="button" id="eqChL">EDIT L</button>
+            <button type="button" id="eqChR">EDIT R</button>
+            <button type="button" id="eqLink">LINK : ON</button>
+        </div>
+
+        <div class="eq-row eq-bands" id="eqBands"></div>
+
+        <div class="eq-control">
+            <div class="channel-head"><span>FREKUENSI</span><span id="eqFreqValue"></span></div>
+            <input type="range" id="eqFreq" min="0" max="1000" step="1">
+        </div>
+
+        <div class="eq-control">
+            <div class="channel-head"><span>GAIN</span><span id="eqGainValue"></span></div>
+            <input type="range" id="eqGain" min="-12" max="12" step="0.5">
+        </div>
+
+        <div class="eq-control">
+            <div class="channel-head"><span>Q (LEBAR BAND)</span><span id="eqQValue"></span></div>
+            <input type="range" id="eqQ" min="0.3" max="10" step="0.1">
+        </div>
+
+        <div class="eq-row eq-actions">
+            <button type="button" id="eqBypass">BYPASS : OFF</button>
+            <button type="button" id="eqReset">RESET EQ</button>
+        </div>
+    </div>
+</div>
+
     <div class="status" id="status">
         ANDROID ENGINE READY
     </div>
@@ -659,7 +706,9 @@ function showMenu(menu, button) {
     const home = document.getElementById("homeScreen");
     const input = document.getElementById("inputControlScreen");
     const status = document.getElementById("status");
+    const eq = document.getElementById("eqScreen");
 
+    if (eq) eq.style.display = "none";
     if (home) home.style.display = "none";
     if (input) input.style.display = "none";
 
@@ -672,6 +721,12 @@ function showMenu(menu, button) {
         if (input) input.style.display = "block";
         if (status) {
             status.textContent = "AS AUDIO INPUT - STEREO READY";
+        }
+    } else if (menu === "EQ") {
+        if (eq) eq.style.display = "block";
+        window.drawEqGraph();
+        if (status) {
+            status.textContent = "AS AUDIO EQ - STEREO READY";
         }
     } else {
         if (status) {
@@ -1079,6 +1134,188 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     sendGain();
 })();
 // ===== END INPUT FADER UI =====
+
+// ===== AS AUDIO PARAMETRIC EQ UI =====
+(() => {
+    const DEFAULT_FREQS = [60, 250, 1000, 4000, 12000];
+    const makeBands = () =>
+        DEFAULT_FREQS.map(freq => ({ freq: freq, gain: 0, q: 1 }));
+    const eq = [makeBands(), makeBands()]; // [L, R]
+    let channel = 0;
+    let band = 0;
+    let linked = true;
+    let bypass = false;
+
+    const el = id => document.getElementById(id);
+    const hasNative = name => window.Android && Android[name];
+
+    // Slider frekuensi memakai skala logaritmik 20 Hz - 20 kHz
+    const toFreq = pos => Math.round(20 * Math.pow(1000, pos / 1000));
+    const toPos = freq => Math.round(1000 * Math.log(freq / 20) / Math.log(1000));
+    const formatFreq = f =>
+        f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " kHz" : f + " Hz";
+
+    function send(ch, b) {
+        if (!hasNative("setEqBand")) return;
+        const p = eq[ch][b];
+        Android.setEqBand(ch, b, p.freq, p.gain, p.q);
+    }
+
+    function sendAll() {
+        eq.forEach((bands, ch) => bands.forEach((_, b) => send(ch, b)));
+        if (hasNative("setEqBypass")) Android.setEqBypass(bypass);
+    }
+
+    // Respons gabungan (dB) satu channel, rumus sama dengan filter di C++
+    function responseDb(bands, f) {
+        const rate = 48000;
+        const w = 2 * Math.PI * f / rate;
+        return bands.reduce((total, p) => {
+            const w0 = 2 * Math.PI * p.freq / rate;
+            const a = Math.pow(10, p.gain / 40);
+            const alpha = Math.sin(w0) / (2 * p.q);
+            const power = (c0, c1, c2) => {
+                const re = c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w);
+                const im = c1 * Math.sin(w) + c2 * Math.sin(2 * w);
+                return re * re + im * im;
+            };
+            const mid = -2 * Math.cos(w0);
+            return total + 10 * Math.log10(
+                power(1 + alpha * a, mid, 1 - alpha * a) /
+                power(1 + alpha / a, mid, 1 - alpha / a));
+        }, 0);
+    }
+
+    window.drawEqGraph = function() {
+        const canvas = el("eqGraph");
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (!width) return;
+
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = width * ratio;
+        canvas.height = height * ratio;
+        const g = canvas.getContext("2d");
+        g.scale(ratio, ratio);
+
+        const RANGE = 18;
+        const x = f => Math.log(f / 20) / Math.log(1000) * width;
+        const y = db => height / 2 - db / RANGE * (height / 2);
+
+        g.font = "9px Arial";
+        g.lineWidth = 1;
+        [-12, -6, 0, 6, 12].forEach(db => {
+            g.strokeStyle = db === 0 ? "#3c6079" : "#172b3b";
+            g.beginPath(); g.moveTo(0, y(db)); g.lineTo(width, y(db)); g.stroke();
+            g.fillStyle = "#6e9ab5";
+            g.fillText((db > 0 ? "+" : "") + db, 3, y(db) - 2);
+        });
+        [[100, "100"], [1000, "1k"], [10000, "10k"]].forEach(([f, label]) => {
+            g.strokeStyle = "#172b3b";
+            g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), height); g.stroke();
+            g.fillStyle = "#6e9ab5";
+            g.fillText(label, x(f) + 3, height - 4);
+        });
+
+        // Channel lain digambar redup, channel yang diedit digambar terang
+        [1 - channel, channel].forEach(ch => {
+            g.strokeStyle = ch !== channel ? "#52606b"
+                : (bypass ? "#8a7a45" : "#43caff");
+            g.lineWidth = 2;
+            g.beginPath();
+            for (let px = 0; px <= width; px++) {
+                const db = responseDb(eq[ch], 20 * Math.pow(1000, px / width));
+                const py = y(Math.max(-RANGE, Math.min(RANGE, db)));
+                if (px === 0) g.moveTo(px, py); else g.lineTo(px, py);
+            }
+            g.stroke();
+        });
+
+        const p = eq[channel][band];
+        g.fillStyle = "#ffffff";
+        g.beginPath();
+        g.arc(x(p.freq),
+            y(Math.max(-RANGE, Math.min(RANGE, responseDb(eq[channel], p.freq)))),
+            4, 0, 2 * Math.PI);
+        g.fill();
+    };
+
+    function showValues() {
+        const p = eq[channel][band];
+        el("eqFreqValue").textContent = formatFreq(p.freq);
+        el("eqGainValue").textContent = p.gain.toFixed(1) + " dB";
+        el("eqQValue").textContent = p.q.toFixed(1);
+        window.drawEqGraph();
+    }
+
+    function refresh() {
+        const p = eq[channel][band];
+        el("eqFreq").value = toPos(p.freq);
+        el("eqGain").value = p.gain;
+        el("eqQ").value = p.q;
+        el("eqChL").classList.toggle("active", channel === 0);
+        el("eqChR").classList.toggle("active", channel === 1);
+        el("eqLink").classList.toggle("active", linked);
+        el("eqLink").textContent = linked ? "LINK : ON" : "LINK : OFF";
+        el("eqBypass").classList.toggle("active", bypass);
+        el("eqBypass").textContent = bypass ? "BYPASS : ON" : "BYPASS : OFF";
+        Array.from(el("eqBands").children).forEach((button, i) =>
+            button.classList.toggle("active", i === band));
+        showValues();
+    }
+
+    function change(key, value) {
+        eq[channel][band][key] = value;
+        send(channel, band);
+        if (linked) {
+            eq[1 - channel][band] = Object.assign({}, eq[channel][band]);
+            send(1 - channel, band);
+        }
+        showValues();
+    }
+
+    DEFAULT_FREQS.forEach((_, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "BAND " + (i + 1);
+        button.onclick = () => { band = i; refresh(); };
+        el("eqBands").appendChild(button);
+    });
+
+    el("eqFreq").addEventListener("input", e => change("freq", toFreq(+e.target.value)));
+    el("eqGain").addEventListener("input", e => change("gain", +e.target.value));
+    el("eqQ").addEventListener("input", e => change("q", +e.target.value));
+    el("eqChL").onclick = () => { channel = 0; refresh(); };
+    el("eqChR").onclick = () => { channel = 1; refresh(); };
+
+    el("eqLink").onclick = () => {
+        linked = !linked;
+        if (linked) { // channel yang sedang diedit disalin ke channel lain
+            eq[1 - channel] = eq[channel].map(p => Object.assign({}, p));
+            sendAll();
+        }
+        refresh();
+    };
+
+    el("eqBypass").onclick = () => {
+        bypass = !bypass;
+        if (hasNative("setEqBypass")) Android.setEqBypass(bypass);
+        refresh();
+    };
+
+    el("eqReset").onclick = () => {
+        if (!window.confirm("Kembalikan semua band EQ ke setelan awal?")) return;
+        eq[0] = makeBands();
+        eq[1] = makeBands();
+        sendAll();
+        refresh();
+    };
+
+    window.addEventListener("resize", () => window.drawEqGraph());
+    sendAll();
+    refresh();
+})();
+// ===== END PARAMETRIC EQ UI =====
 </script>
 </body>
 </html>
