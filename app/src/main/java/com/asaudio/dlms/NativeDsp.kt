@@ -9,6 +9,7 @@ object NativeDsp {
 
     external fun getEngineStatus(): String
     external fun setEqBand(channel: Int, band: Int, freq: Float, gainDb: Float, q: Float)
+    external fun setCrossover(channel: Int, filter: Int, type: Int, freq: Float)
     external fun setEqBypass(bypass: Boolean)
     external fun setInputGain(
         leftDb: Float,
