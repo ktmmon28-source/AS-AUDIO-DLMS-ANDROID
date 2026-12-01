@@ -429,7 +429,12 @@ h2 {
         }
 
 /* ===== AS AUDIO PARAMETRIC EQ ===== */
-#eqGraph { display:block; width:100%; height:170px; background:#06101a; border:1px solid #29465c; border-radius:8px; }
+.dsp-graph { display:block; width:100%; height:260px; background:linear-gradient(180deg, #0a1826, #040b12); border:1px solid #29465c; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; }
+.graph-hint { margin-top:6px; color:#6e9ab5; font-size:10px; text-align:center; }
+.xo-block { margin-top:14px; padding:12px; background:#0b1723; border:1px solid #29465c; border-left:4px solid #ffb347; border-radius:9px; }
+.xo-block.lp { border-left-color:#c58bff; }
+.xo-block select { width:100%; padding:10px; margin-bottom:12px; background:#18364a; color:#d9f3ff; border:1px solid #315b74; border-radius:7px; font-size:13px; }
+.xo-block input { width:100%; height:30px; accent-color:#35c5ff; }
 .eq-row { display:grid; gap:6px; margin-top:10px; }
 .eq-row button { margin:0; padding:10px 2px; font-size:11px; background:#18364a; border:1px solid #315b74; color:#d9f3ff; }
 .eq-row button.active { background:#087eaa; border-color:#43caff; color:#fff; }
@@ -623,7 +628,8 @@ h2 {
     <div class="section">
         <div class="section-title">PARAMETRIC EQ • 5 BAND</div>
 
-        <canvas id="eqGraph"></canvas>
+        <canvas id="eqGraph" class="dsp-graph"></canvas>
+        <div class="graph-hint">Geser titik 1–5 : kiri/kanan = frekuensi, atas/bawah = gain</div>
 
         <div class="eq-row eq-channels">
             <button type="button" id="eqChL">EDIT L</button>
@@ -651,6 +657,48 @@ h2 {
         <div class="eq-row eq-actions">
             <button type="button" id="eqBypass">BYPASS : OFF</button>
             <button type="button" id="eqReset">RESET EQ</button>
+        </div>
+    </div>
+</div>
+
+<div id="outputScreen" style="display:none;">
+    <div class="section">
+        <div class="section-title">CROSSOVER • STEREO L / R</div>
+
+        <canvas id="xoGraph" class="dsp-graph"></canvas>
+        <div class="graph-hint">Geser titik H (HPF) atau L (LPF) ke kiri/kanan</div>
+
+        <div class="eq-row eq-channels">
+            <button type="button" id="xoChL">EDIT L</button>
+            <button type="button" id="xoChR">EDIT R</button>
+            <button type="button" id="xoLink">LINK : ON</button>
+        </div>
+
+        <div class="xo-block hp">
+            <div class="channel-head"><span>HIGH PASS (HPF)</span><span id="hpFreqValue"></span></div>
+            <select id="hpType" aria-label="Slope HIGH PASS (HPF)">
+                <option value="0">OFF</option>
+                <option value="1">Butterworth 12 dB/oct</option>
+                <option value="2">Butterworth 24 dB/oct</option>
+                <option value="3">Linkwitz-Riley 24 dB/oct</option>
+                <option value="4">Linkwitz-Riley 48 dB/oct</option>
+            </select>
+            <input type="range" id="hpFreq" min="0" max="1000" step="1" aria-label="Frekuensi HIGH PASS (HPF)">
+        </div>
+        <div class="xo-block lp">
+            <div class="channel-head"><span>LOW PASS (LPF)</span><span id="lpFreqValue"></span></div>
+            <select id="lpType" aria-label="Slope LOW PASS (LPF)">
+                <option value="0">OFF</option>
+                <option value="1">Butterworth 12 dB/oct</option>
+                <option value="2">Butterworth 24 dB/oct</option>
+                <option value="3">Linkwitz-Riley 24 dB/oct</option>
+                <option value="4">Linkwitz-Riley 48 dB/oct</option>
+            </select>
+            <input type="range" id="lpFreq" min="0" max="1000" step="1" aria-label="Frekuensi LOW PASS (LPF)">
+        </div>
+
+        <div class="eq-row">
+            <button type="button" id="xoReset">RESET XOVER</button>
         </div>
     </div>
 </div>
@@ -708,7 +756,10 @@ function showMenu(menu, button) {
     const status = document.getElementById("status");
     const eq = document.getElementById("eqScreen");
 
+    const output = document.getElementById("outputScreen");
+
     if (eq) eq.style.display = "none";
+    if (output) output.style.display = "none";
     if (home) home.style.display = "none";
     if (input) input.style.display = "none";
 
@@ -727,6 +778,12 @@ function showMenu(menu, button) {
         window.drawEqGraph();
         if (status) {
             status.textContent = "AS AUDIO EQ - STEREO READY";
+        }
+    } else if (menu === "OUTPUT") {
+        if (output) output.style.display = "block";
+        window.drawXoGraph();
+        if (status) {
+            status.textContent = "AS AUDIO XOVER - STEREO READY";
         }
     } else {
         if (status) {
@@ -1135,6 +1192,176 @@ window.onAudioCaptureUpdate = function(message, left, right) {
 })();
 // ===== END INPUT FADER UI =====
 
+// ===== AS AUDIO GRAFIK SENTUH (dipakai EQ dan XOVER) =====
+const ASGraph = (() => {
+    const xOf = (f, w) => Math.log(f / 20) / Math.log(1000) * w;
+    const freqAt = (x, w) => 20 * Math.pow(1000, x / w);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    function create(id, top, bottom, lines) {
+        const canvas = document.getElementById(id);
+        let g, width = 0, height = 0;
+        const PAD = 12; // ruang supaya titik di tepi tetap bisa disentuh
+
+        const x = f => PAD + xOf(f, width - 2 * PAD);
+        const y = db => PAD + (top - db) / (top - bottom) * (height - 2 * PAD);
+        const dbAt = py => top - (py - PAD) / (height - 2 * PAD) * (top - bottom);
+
+        function begin() {
+            width = canvas.clientWidth;
+            height = canvas.clientHeight;
+            if (!width) return false;
+
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = width * ratio;
+            canvas.height = height * ratio;
+            g = canvas.getContext("2d");
+            g.scale(ratio, ratio);
+
+            g.font = "9px Arial";
+            g.lineWidth = 1;
+            [20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 600, 700,
+             800, 900, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000,
+             10000, 20000].forEach(f => {
+                const major = f === 100 || f === 1000 || f === 10000;
+                g.strokeStyle = major ? "#24465e" : "#102231";
+                g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), height); g.stroke();
+            });
+            lines.forEach(db => {
+                g.strokeStyle = db === 0 ? "#3c6079" : "#162d3f";
+                g.beginPath(); g.moveTo(0, y(db)); g.lineTo(width, y(db)); g.stroke();
+                g.fillStyle = "#6e9ab5";
+                g.fillText((db > 0 ? "+" : "") + db, 3, y(db) - 2);
+            });
+            g.fillStyle = "#6e9ab5";
+            [[100, "100"], [1000, "1k"], [10000, "10k"]].forEach(([f, label]) =>
+                g.fillText(label, x(f) + 3, height - 3));
+            return true;
+        }
+
+        // fill: warna isian antara kurva dan garis baseDb (boleh null)
+        function curve(fn, color, lineWidth, fill, baseDb, glow) {
+            const points = [];
+            for (let px = 0; px <= width; px++) {
+                const f = freqAt(clamp(px - PAD, 0, width - 2 * PAD), width - 2 * PAD);
+                points.push(y(clamp(fn(f), bottom - 6, top + 6)));
+            }
+            const path = () => {
+                g.beginPath();
+                points.forEach((py, px) => px ? g.lineTo(px, py) : g.moveTo(px, py));
+            };
+            if (fill) {
+                path();
+                g.lineTo(width, y(baseDb));
+                g.lineTo(0, y(baseDb));
+                g.closePath();
+                g.fillStyle = fill;
+                g.fill();
+            }
+            path();
+            g.save();
+            if (glow) { g.shadowColor = color; g.shadowBlur = 8; }
+            g.strokeStyle = color;
+            g.lineWidth = lineWidth;
+            g.lineJoin = "round";
+            g.stroke();
+            g.restore();
+        }
+
+        function node(f, db, color, label, active) {
+            const px = x(f), py = y(clamp(db, bottom, top));
+            if (active) {
+                g.beginPath(); g.arc(px, py, 17, 0, 2 * Math.PI);
+                g.fillStyle = "rgba(255,255,255,0.14)"; g.fill();
+            }
+            g.beginPath(); g.arc(px, py, 10, 0, 2 * Math.PI);
+            g.fillStyle = color; g.fill();
+            g.lineWidth = active ? 2.5 : 1;
+            g.strokeStyle = active ? "#ffffff" : "#06101a";
+            g.stroke();
+            g.fillStyle = "#06101a";
+            g.font = "bold 10px Arial";
+            g.textAlign = "center"; g.textBaseline = "middle";
+            g.fillText(label, px, py + 0.5);
+            g.textAlign = "start"; g.textBaseline = "alphabetic";
+        }
+
+        // nodes() -> [{key, freq, db, active}], select(key), move(key, freq, db)
+        function drag(nodes, select, move) {
+            let current = null;
+            const point = e => {
+                const r = canvas.getBoundingClientRect();
+                return [e.clientX - r.left - canvas.clientLeft,
+                        e.clientY - r.top - canvas.clientTop];
+            };
+
+            canvas.addEventListener("pointerdown", e => {
+                if (current) return;
+                const [px, py] = point(e);
+                let best = null, bestScore = 30; // radius sentuh (px)
+                nodes().forEach(n => {
+                    const distance = Math.hypot(
+                        x(n.freq) - px, y(clamp(n.db, bottom, top)) - py);
+                    // titik yang sedang aktif diutamakan kalau bertumpuk
+                    const score = distance - (n.active ? 6 : 0);
+                    if (distance < 30 && score < bestScore) {
+                        best = n; bestScore = score;
+                    }
+                });
+                if (!best) return;
+                e.preventDefault();
+                canvas.setPointerCapture(e.pointerId);
+                // simpan selisih supaya titik tidak melompat saat disentuh
+                current = {
+                    id: e.pointerId, key: best.key, moved: false,
+                    startX: px, startY: py,
+                    dx: x(best.freq) - px, dy: y(clamp(best.db, bottom, top)) - py
+                };
+                select(best.key);
+            });
+
+            canvas.addEventListener("pointermove", e => {
+                if (!current || e.pointerId !== current.id) return;
+                const [px, py] = point(e);
+                // sentuhan tanpa geser hanya memilih titik, tidak mengubah nilai
+                if (!current.moved &&
+                    Math.hypot(px - current.startX, py - current.startY) < 5) return;
+                current.moved = true;
+                const innerW = width - 2 * PAD;
+                const f = freqAt(clamp(px + current.dx - PAD, 0, innerW), innerW);
+                move(current.key, Math.round(f), dbAt(py + current.dy));
+            });
+
+            const end = e => {
+                if (current && e.pointerId === current.id) current = null;
+            };
+            canvas.addEventListener("pointerup", end);
+            canvas.addEventListener("pointercancel", end);
+            canvas.addEventListener("lostpointercapture", end);
+        }
+
+        return { begin, curve, node, drag };
+    }
+
+    // Respons satu biquad (dB). b dan a = [c0, c1, c2], w = 2*pi*f/48000
+    function biquadDb(b, a, w) {
+        const power = c => {
+            const re = c[0] + c[1] * Math.cos(w) + c[2] * Math.cos(2 * w);
+            const im = c[1] * Math.sin(w) + c[2] * Math.sin(2 * w);
+            return re * re + im * im;
+        };
+        return 10 * Math.log10(Math.max(1e-12, power(b) / power(a)));
+    }
+
+    const formatFreq = f =>
+        f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " kHz" : f + " Hz";
+    // Slider frekuensi memakai skala logaritmik 20 Hz - 20 kHz
+    const toFreq = pos => Math.round(freqAt(pos, 1000));
+    const toPos = f => Math.round(xOf(f, 1000));
+
+    return { create, biquadDb, formatFreq, toFreq, toPos, clamp };
+})();
+
 // ===== AS AUDIO PARAMETRIC EQ UI =====
 (() => {
     const DEFAULT_FREQS = [60, 250, 1000, 4000, 12000];
@@ -1149,11 +1376,9 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     const el = id => document.getElementById(id);
     const hasNative = name => window.Android && Android[name];
 
-    // Slider frekuensi memakai skala logaritmik 20 Hz - 20 kHz
-    const toFreq = pos => Math.round(20 * Math.pow(1000, pos / 1000));
-    const toPos = freq => Math.round(1000 * Math.log(freq / 20) / Math.log(1000));
-    const formatFreq = f =>
-        f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " kHz" : f + " Hz";
+    const { toFreq, toPos, formatFreq, clamp } = ASGraph;
+    const COLORS = ["#ff6b6b", "#ffb347", "#6ee77a", "#43d9e6", "#c58bff"];
+    const graph = ASGraph.create("eqGraph", 15, -15, [12, 6, 0, -6, -12]);
 
     function send(ch, b) {
         if (!hasNative("setEqBand")) return;
@@ -1166,78 +1391,43 @@ window.onAudioCaptureUpdate = function(message, left, right) {
         if (hasNative("setEqBypass")) Android.setEqBypass(bypass);
     }
 
-    // Respons gabungan (dB) satu channel, rumus sama dengan filter di C++
-    function responseDb(bands, f) {
-        const rate = 48000;
-        const w = 2 * Math.PI * f / rate;
-        return bands.reduce((total, p) => {
-            const w0 = 2 * Math.PI * p.freq / rate;
-            const a = Math.pow(10, p.gain / 40);
-            const alpha = Math.sin(w0) / (2 * p.q);
-            const power = (c0, c1, c2) => {
-                const re = c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w);
-                const im = c1 * Math.sin(w) + c2 * Math.sin(2 * w);
-                return re * re + im * im;
-            };
-            const mid = -2 * Math.cos(w0);
-            return total + 10 * Math.log10(
-                power(1 + alpha * a, mid, 1 - alpha * a) /
-                power(1 + alpha / a, mid, 1 - alpha / a));
-        }, 0);
+    // Respons satu band (dB), rumus sama dengan filter di C++
+    function bandDb(p, f) {
+        const w = 2 * Math.PI * f / 48000;
+        const w0 = 2 * Math.PI * p.freq / 48000;
+        const a = Math.pow(10, p.gain / 40);
+        const alpha = Math.sin(w0) / (2 * p.q);
+        const mid = -2 * Math.cos(w0);
+        return ASGraph.biquadDb(
+            [1 + alpha * a, mid, 1 - alpha * a],
+            [1 + alpha / a, mid, 1 - alpha / a], w);
     }
 
+    const responseDb = (bands, f) =>
+        bands.reduce((total, p) => total + bandDb(p, f), 0);
+
     window.drawEqGraph = function() {
-        const canvas = el("eqGraph");
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-        if (!width) return;
+        if (!graph.begin()) return;
 
-        const ratio = window.devicePixelRatio || 1;
-        canvas.width = width * ratio;
-        canvas.height = height * ratio;
-        const g = canvas.getContext("2d");
-        g.scale(ratio, ratio);
+        // Channel lain digambar redup
+        graph.curve(f => responseDb(eq[1 - channel], f),
+            "#56636e", 1.5, null, 0, false);
 
-        const RANGE = 18;
-        const x = f => Math.log(f / 20) / Math.log(1000) * width;
-        const y = db => height / 2 - db / RANGE * (height / 2);
-
-        g.font = "9px Arial";
-        g.lineWidth = 1;
-        [-12, -6, 0, 6, 12].forEach(db => {
-            g.strokeStyle = db === 0 ? "#3c6079" : "#172b3b";
-            g.beginPath(); g.moveTo(0, y(db)); g.lineTo(width, y(db)); g.stroke();
-            g.fillStyle = "#6e9ab5";
-            g.fillText((db > 0 ? "+" : "") + db, 3, y(db) - 2);
-        });
-        [[100, "100"], [1000, "1k"], [10000, "10k"]].forEach(([f, label]) => {
-            g.strokeStyle = "#172b3b";
-            g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), height); g.stroke();
-            g.fillStyle = "#6e9ab5";
-            g.fillText(label, x(f) + 3, height - 4);
+        // Bentuk tiap band diwarnai tipis
+        eq[channel].forEach((p, i) => {
+            if (!p.gain) return;
+            graph.curve(f => bandDb(p, f), COLORS[i], 1,
+                COLORS[i] + (i === band ? "40" : "1f"), 0, false);
         });
 
-        // Channel lain digambar redup, channel yang diedit digambar terang
-        [1 - channel, channel].forEach(ch => {
-            g.strokeStyle = ch !== channel ? "#52606b"
-                : (bypass ? "#8a7a45" : "#43caff");
-            g.lineWidth = 2;
-            g.beginPath();
-            for (let px = 0; px <= width; px++) {
-                const db = responseDb(eq[ch], 20 * Math.pow(1000, px / width));
-                const py = y(Math.max(-RANGE, Math.min(RANGE, db)));
-                if (px === 0) g.moveTo(px, py); else g.lineTo(px, py);
-            }
-            g.stroke();
-        });
+        // Kurva gabungan
+        graph.curve(f => responseDb(eq[channel], f),
+            bypass ? "#8a7a45" : "#43caff", 2.5, null, 0, !bypass);
 
-        const p = eq[channel][band];
-        g.fillStyle = "#ffffff";
-        g.beginPath();
-        g.arc(x(p.freq),
-            y(Math.max(-RANGE, Math.min(RANGE, responseDb(eq[channel], p.freq)))),
-            4, 0, 2 * Math.PI);
-        g.fill();
+        // Titik band; band terpilih digambar paling atas
+        const order = [0, 1, 2, 3, 4].filter(i => i !== band).concat(band);
+        order.forEach(i => graph.node(eq[channel][i].freq, eq[channel][i].gain,
+            COLORS[i], String(i + 1), i === band));
     };
 
     function showValues() {
@@ -1273,6 +1463,20 @@ window.onAudioCaptureUpdate = function(message, left, right) {
         }
         showValues();
     }
+
+    graph.drag(
+        () => eq[channel].map((p, i) => ({
+            key: i, freq: p.freq, db: p.gain, active: i === band
+        })),
+        i => { band = i; refresh(); },
+        (i, freq, db) => {
+            band = i;
+            change("freq", freq);
+            change("gain", Math.round(clamp(db, -12, 12) * 2) / 2);
+            el("eqFreq").value = toPos(eq[channel][i].freq);
+            el("eqGain").value = eq[channel][i].gain;
+        }
+    );
 
     DEFAULT_FREQS.forEach((_, i) => {
         const button = document.createElement("button");
@@ -1316,6 +1520,138 @@ window.onAudioCaptureUpdate = function(message, left, right) {
     refresh();
 })();
 // ===== END PARAMETRIC EQ UI =====
+
+// ===== AS AUDIO CROSSOVER UI =====
+(() => {
+    const Q = [
+        [],
+        [0.70711],
+        [0.54120, 1.30656],
+        [0.70711, 0.70711],
+        [0.54120, 1.30656, 0.54120, 1.30656]
+    ];
+    const COLORS = ["#ffb347", "#c58bff"]; // HPF, LPF
+    const NAMES = ["hp", "lp"];
+    const makeChannel = () => [{ type: 0, freq: 100 }, { type: 0, freq: 10000 }];
+    const xo = [makeChannel(), makeChannel()]; // [channel][0=HPF, 1=LPF]
+    let channel = 0;
+    let selected = 0;
+    let linked = true;
+
+    const el = id => document.getElementById(id);
+    const graph = ASGraph.create("xoGraph", 6, -48, [0, -6, -12, -24, -36, -48]);
+
+    function send(ch, k) {
+        if (!window.Android || !Android.setCrossover) return;
+        Android.setCrossover(ch, k, xo[ch][k].type, xo[ch][k].freq);
+    }
+
+    const sendAll = () => [0, 1].forEach(ch => [0, 1].forEach(k => send(ch, k)));
+
+    function filterDb(p, k, f) {
+        const w = 2 * Math.PI * f / 48000;
+        const w0 = 2 * Math.PI * p.freq / 48000;
+        const c = Math.cos(w0);
+        const edge = k === 0 ? 1 + c : 1 - c;
+        return Q[p.type].reduce((total, q) => {
+            const alpha = Math.sin(w0) / (2 * q);
+            return total + ASGraph.biquadDb(
+                [edge / 2, k === 0 ? -edge : edge, edge / 2],
+                [1 + alpha, -2 * c, 1 - alpha], w);
+        }, 0);
+    }
+
+    const channelDb = (ch, f) => filterDb(xo[ch][0], 0, f) + filterDb(xo[ch][1], 1, f);
+    const nodeDb = k => filterDb(xo[channel][k], k, xo[channel][k].freq);
+
+    window.drawXoGraph = function() {
+        if (!graph.begin()) return;
+        const other = 1 - channel;
+        graph.curve(f => channelDb(other, f), "#56636e", 1.5, null, 0, false);
+        [0, 1].forEach(k => {
+            if (xo[channel][k].type) {
+                graph.curve(f => filterDb(xo[channel][k], k, f),
+                    COLORS[k], 1, null, 0, false);
+            }
+        });
+        graph.curve(f => channelDb(channel, f), "#43caff", 2.5,
+            "rgba(32,186,255,0.18)", -60, true);
+        [1 - selected, selected].forEach(k =>
+            graph.node(xo[channel][k].freq, nodeDb(k),
+                xo[channel][k].type ? COLORS[k] : "#6b7780",
+                k === 0 ? "H" : "L", k === selected));
+    };
+
+    function refresh() {
+        [0, 1].forEach(k => {
+            const p = xo[channel][k];
+            el(NAMES[k] + "Type").value = p.type;
+            el(NAMES[k] + "Freq").value = ASGraph.toPos(p.freq);
+            el(NAMES[k] + "FreqValue").textContent =
+                ASGraph.formatFreq(p.freq) + (p.type ? "" : " (OFF)");
+        });
+        el("xoChL").classList.toggle("active", channel === 0);
+        el("xoChR").classList.toggle("active", channel === 1);
+        el("xoLink").classList.toggle("active", linked);
+        el("xoLink").textContent = linked ? "LINK : ON" : "LINK : OFF";
+        window.drawXoGraph();
+    }
+
+    function change(k, key, value) {
+        selected = k;
+        xo[channel][k][key] = value;
+        send(channel, k);
+        if (linked) {
+            xo[1 - channel][k] = Object.assign({}, xo[channel][k]);
+            send(1 - channel, k);
+        }
+        refresh();
+    }
+
+    [0, 1].forEach(k => {
+        el(NAMES[k] + "Type").addEventListener("change",
+            e => change(k, "type", +e.target.value));
+        el(NAMES[k] + "Freq").addEventListener("input",
+            e => change(k, "freq", ASGraph.toFreq(+e.target.value)));
+    });
+
+    // Di grafik, titik H dan L digeser kiri-kanan untuk mengatur frekuensi
+    graph.drag(
+        () => [0, 1].map(k => ({
+            key: k, freq: xo[channel][k].freq, db: nodeDb(k), active: k === selected
+        })),
+        k => { selected = k; window.drawXoGraph(); },
+        (k, freq) => change(k, "freq", freq)
+    );
+
+    el("xoChL").onclick = () => { channel = 0; refresh(); };
+    el("xoChR").onclick = () => { channel = 1; refresh(); };
+
+    el("xoLink").onclick = () => {
+        if (!linked && !window.confirm(
+            "Setelan channel yang sedang diedit akan disalin ke channel lain. Lanjutkan?")) return;
+        linked = !linked;
+        if (linked) {
+            xo[1 - channel] = xo[channel].map(p => Object.assign({}, p));
+            sendAll();
+        }
+        refresh();
+    };
+
+    el("xoReset").onclick = () => {
+        if (!window.confirm(
+            "Reset crossover? HPF dan LPF akan OFF (suara full range).")) return;
+        xo[0] = makeChannel();
+        xo[1] = makeChannel();
+        sendAll();
+        refresh();
+    };
+
+    window.addEventListener("resize", () => window.drawXoGraph());
+    sendAll();
+    refresh();
+})();
+// ===== END CROSSOVER UI =====
 </script>
 </body>
 </html>
