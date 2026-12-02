@@ -8,9 +8,11 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -35,20 +37,33 @@ class YoutubeTap(
     private val droppedCount = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var lastChunkAt = 0L
     @Volatile private var maxGapMs = 0L
+    @Volatile private var maxGapAll = 0L
+    private val gapsOver200 = java.util.concurrent.atomic.AtomicInteger(0)
+    private val framesReceived = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile private var startedAt = 0L
+    @Volatile private var lastInfo = "-"
 
     fun stats(): String {
         val gap = maxGapMs
         maxGapMs = 0
         val queuedMs = NativeDsp.getPcmQueuedFrames() * 1000 / streamRate
-        return "antrian ${queuedMs} ms | underrun ${NativeDsp.getPcmUnderruns()} | " +
-            "dibuang ${droppedCount.get()} | jeda data terpanjang ${gap} ms | " +
-            "paket ${chunkCount.get()}"
+        val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt
+        val audioMs = framesReceived.get() * 1000 / streamRate
+        val ratio = if (elapsedMs > 0) audioMs.toDouble() / elapsedMs else 0.0
+        return "t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
+            String.format("%.3f", ratio) + ") | antrian ${queuedMs} ms | " +
+            "underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
+            "jeda ${gap}/${maxGapAll} ms | jeda>200ms ${gapsOver200.get()} | $lastInfo"
     }
 
     private val density = activity.resources.displayMetrics.density
 
     private val hookJs: String by lazy {
         activity.assets.open("yt_hook.js").bufferedReader().use { it.readText() }
+    }
+
+    private val workletJs: ByteArray by lazy {
+        activity.assets.open("yt_worklet.js").use { it.readBytes() }
     }
 
     companion object {
@@ -83,6 +98,8 @@ class YoutubeTap(
             if (lastChunkAt != 0L) {
                 val gap = now - lastChunkAt
                 if (gap > maxGapMs) maxGapMs = gap
+                if (gap > maxGapAll) maxGapAll = gap
+                if (gap > 200) gapsOver200.incrementAndGet()
             }
             lastChunkAt = now
             chunkCount.incrementAndGet()
@@ -90,6 +107,7 @@ class YoutubeTap(
                 val bytes = Base64.decode(b64, Base64.NO_WRAP)
                 val n = bytes.size / 2
                 if (n == 0) return
+                framesReceived.addAndGet((n / 2).toLong())
                 if (NativeDsp.getPcmQueuedFrames() > MAX_QUEUED_FRAMES) {
                     droppedCount.incrementAndGet()
                     return
@@ -122,6 +140,7 @@ class YoutubeTap(
         @JavascriptInterface
         fun info(msg: String) {
             Log.i(TAG, msg)
+            lastInfo = msg
         }
     }
 
@@ -143,6 +162,25 @@ class YoutubeTap(
                 val ok = (uri.scheme == "https" || uri.scheme == "http") &&
                         isAllowedHost(uri.host)
                 return !ok
+            }
+
+            // Modul AudioWorklet disajikan dari alamat youtube.com sendiri supaya
+            // lolos aturan keamanan halaman (CSP) yang menolak blob: dan data:.
+            override fun shouldInterceptRequest(
+                v: WebView, request: WebResourceRequest
+            ): WebResourceResponse? {
+                val u = request.url
+                if (u.path == "/__astap.js" && isAllowedHost(u.host)) {
+                    return WebResourceResponse(
+                        "text/javascript", "utf-8", 200, "OK",
+                        mapOf(
+                            "Access-Control-Allow-Origin" to "*",
+                            "Cache-Control" to "no-store"
+                        ),
+                        ByteArrayInputStream(workletJs)
+                    )
+                }
+                return null
             }
 
             override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) {
@@ -201,7 +239,9 @@ class YoutubeTap(
                 NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 if (NativeDsp.startPcmStream(streamRate)) {
                     dspOn = true
-                    chunkCount.set(0); droppedCount.set(0); maxGapMs = 0; lastChunkAt = 0L
+                    chunkCount.set(0); droppedCount.set(0); maxGapMs = 0; maxGapAll = 0; lastChunkAt = 0L
+                    gapsOver200.set(0); framesReceived.set(0)
+                    startedAt = android.os.SystemClock.elapsedRealtime()
                     activity.runOnUiThread {
                         view?.evaluateJavascript("window.__asSetDsp && window.__asSetDsp(true);", null)
                         onDspChanged(true)
