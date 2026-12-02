@@ -39,7 +39,8 @@ class YoutubeTap(
     companion object {
         private const val TAG = "AS_AUDIO_YT"
         private const val HOME = "https://m.youtube.com/"
-        private const val MAX_QUEUED_FRAMES = 24000L // ~0,5 dtk, lebih dari ini dibuang
+        private const val MAX_QUEUED_FRAMES = 30000L // lebih dari ini dibuang agar tidak makin telat
+        private const val PREBUFFER_FRAMES = 9600 // 200 ms penahan jitter
         private val ALLOWED = listOf("youtube.com", "youtu.be", "google.com", "gstatic.com")
 
         fun isAllowedHost(host: String?): Boolean {
@@ -88,6 +89,7 @@ class YoutubeTap(
             streamRate = hz
             if (dspOn) {
                 NativeDsp.stopPcmStream()
+                NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 NativeDsp.startPcmStream(hz)
             }
         }
@@ -171,6 +173,7 @@ class YoutubeTap(
             Thread({
                 // beri waktu pemutar MP3 menutup stream-nya
                 Thread.sleep(350)
+                NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 if (NativeDsp.startPcmStream(streamRate)) {
                     dspOn = true
                     activity.runOnUiThread {
@@ -184,6 +187,7 @@ class YoutubeTap(
         } else {
             dspOn = false
             NativeDsp.stopPcmStream()
+            NativeDsp.setPcmPrebuffer(0)
             view?.evaluateJavascript("window.__asSetDsp && window.__asSetDsp(false);", null)
             onDspChanged(false)
         }
@@ -195,6 +199,7 @@ class YoutubeTap(
     fun yieldToMp3() {
         if (!dspOn) return
         dspOn = false
+        NativeDsp.setPcmPrebuffer(0)
         view?.evaluateJavascript(
             "window.__asSetDsp && window.__asSetDsp(false); window.__asPause && window.__asPause();",
             null
@@ -215,6 +220,7 @@ class YoutubeTap(
         if (dspOn) {
             dspOn = false
             NativeDsp.stopPcmStream()
+            NativeDsp.setPcmPrebuffer(0)
         }
         view?.let {
             container.removeView(it)
