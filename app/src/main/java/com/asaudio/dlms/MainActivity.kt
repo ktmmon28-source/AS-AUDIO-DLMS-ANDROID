@@ -2,6 +2,7 @@
 package com.asaudio.dlms
 import android.util.Log
 import android.widget.Toast
+import android.widget.FrameLayout
 import android.Manifest
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -24,6 +25,7 @@ class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private lateinit var nativeMp3Player: Mp3NativePlayer
+    private lateinit var yt: YoutubeTap
 
 private var nativeMp3Uris = mutableListOf<Uri>()
 private var nativeMp3CurrentIndex = -1
@@ -134,7 +136,14 @@ private var nativeMp3CurrentIndex = -1
             }
         }
 
-        setContentView(webView)
+        val root = FrameLayout(this)
+        root.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT))
+        yt = YoutubeTap(this, root) { on ->
+            webView.evaluateJavascript("window.onYtDsp && window.onYtDsp($on);", null)
+        }
+        setContentView(root)
 
         registerCaptureReceiver()
 
@@ -230,6 +239,7 @@ private fun playNativeMp3(index: Int) {
     }
 
     nativeMp3CurrentIndex = index
+    yt.yieldToMp3()
 
     val uri = nativeMp3Uris[index]
 
@@ -377,6 +387,40 @@ fun previousMp3() {
     }
 }
         @JavascriptInterface
+        fun ytShow(x: Double, y: Double, w: Double, h: Double) {
+            runOnUiThread { yt.show(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat()) }
+        }
+
+        @JavascriptInterface
+        fun ytHide() {
+            runOnUiThread { yt.hide() }
+        }
+
+        @JavascriptInterface
+        fun ytLoad(url: String): Boolean {
+            var ok = false
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread { ok = yt.load(url); latch.countDown() }
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            return ok
+        }
+
+        @JavascriptInterface
+        fun ytHome() {
+            runOnUiThread { yt.home() }
+        }
+
+        @JavascriptInterface
+        fun ytSetDsp(on: Boolean) {
+            runOnUiThread {
+                if (on) {
+                    nativeMp3Player.stop()
+                }
+                yt.setDsp(on)
+            }
+        }
+
+        @JavascriptInterface
         fun requestAudioCapture() {
             runOnUiThread {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -518,6 +562,7 @@ return
 
     override fun onDestroy() {
     nativeMp3Player.stop()
+    yt.destroy()
 
     filePathCallback?.onReceiveValue(null)
     filePathCallback = null
@@ -531,6 +576,9 @@ return
     }
 
     override fun onBackPressed() {
+        if (yt.goBackIfPossible()) {
+            return
+        }
         if (webView.canGoBack()) {
             webView.goBack()
         } else {
