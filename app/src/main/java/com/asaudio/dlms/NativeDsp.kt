@@ -53,6 +53,7 @@ object NativeDsp {
 
     external fun getPcmUnderruns(): Int
     external fun getPcmRestarts(): Int
+    external fun getPcmRatio(): Float
     external fun getPcmStreamState(): Int
 
     external fun stopPcmStream()
