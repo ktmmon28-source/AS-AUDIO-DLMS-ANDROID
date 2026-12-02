@@ -238,6 +238,75 @@ private:
     float mPeakReduction = 0.0f, mMinLimitGain = 1.0f;
 };
 
+// ===== OUTPUT: delay, gain, mute, balik fase per channel =====
+static constexpr int kDelaySize = 16384; // harus pangkat 2
+static constexpr int kDelayMask = kDelaySize - 1;
+
+class OutputStage {
+public:
+    void set(int ch, float delayMs, float gainDb, bool mute, bool invert) {
+        if (ch < 0 || ch > 1) return;
+        Ch& c = mCh[ch];
+        c.delayMs.store(std::max(0.0f, std::min(100.0f, delayMs)));
+        const float lin = mute ? 0.0f : std::pow(10.0f,
+                std::max(-60.0f, std::min(6.0f, gainDb)) / 20.0f);
+        c.gain.store(invert ? -lin : lin);
+    }
+
+    void reset(float sampleRate) {
+        mRate = sampleRate;
+        mGainCoef = 1.0f - std::exp(-1.0f / (0.01f * sampleRate)); // ~10 ms
+        for (Ch& c : mCh) {
+            c.buf.fill(0.0f);
+            c.write = 0;
+            c.delayNow = targetSamples(c);
+            c.gainNow = c.gain.load();
+        }
+    }
+
+    void process(float& left, float& right) {
+        left = run(mCh[0], left);
+        right = run(mCh[1], right);
+    }
+
+private:
+    struct Ch {
+        std::atomic<float> delayMs{0.0f};
+        std::atomic<float> gain{1.0f};
+        std::array<float, kDelaySize> buf{};
+        int32_t write = 0;
+        float delayNow = 0.0f;
+        float gainNow = 1.0f;
+    };
+
+    float targetSamples(const Ch& c) const {
+        return std::min(c.delayMs.load(std::memory_order_relaxed) * 0.001f * mRate,
+                static_cast<float>(kDelaySize - 2));
+    }
+
+    float run(Ch& c, float x) {
+        c.buf[c.write] = x;
+
+        // Delay berubah pelan-pelan (maks 0,05 sampel per sampel) supaya tidak "klik"
+        const float diff = targetSamples(c) - c.delayNow;
+        c.delayNow += std::max(-0.05f, std::min(0.05f, diff));
+
+        const float pos = static_cast<float>(c.write) - c.delayNow;
+        const int32_t i0 = static_cast<int32_t>(std::floor(pos));
+        const float frac = pos - static_cast<float>(i0);
+        const float a = c.buf[i0 & kDelayMask];
+        const float b = c.buf[(i0 + 1) & kDelayMask];
+        c.write = (c.write + 1) & kDelayMask;
+
+        c.gainNow += (c.gain.load(std::memory_order_relaxed) - c.gainNow) * mGainCoef;
+        return (a + (b - a) * frac) * c.gainNow;
+    }
+
+    std::array<Ch, 2> mCh;
+    float mRate = 48000.0f;
+    float mGainCoef = 1.0f;
+};
+
 class PcmEngine : public oboe::AudioStreamDataCallback {
 public:
     PcmEngine() {
@@ -252,6 +321,14 @@ public:
         t.freq.store(std::max(20.0f, std::min(20000.0f, freq)));
         t.gainDb.store(std::max(-12.0f, std::min(12.0f, gainDb)));
         t.q.store(std::max(0.3f, std::min(10.0f, q)));
+    }
+
+    void setOutput(int ch, float delayMs, float gainDb, bool mute, bool invert) {
+        mOutput.set(ch, delayMs, gainDb, mute, invert);
+    }
+
+    void setMonoSum(bool on) {
+        mMonoTarget.store(on ? 1.0f : 0.0f);
     }
 
     Dynamics& dynamics() { return mDynamics; }
@@ -290,6 +367,8 @@ public:
         resetEqLocked();
         resetXoLocked();
         mDynamics.reset(mSampleRate);
+        mOutput.reset(mSampleRate);
+        mMonoNow = mMonoTarget.load();
 
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
@@ -427,6 +506,15 @@ float rightLevel() const {
             float sampleL = mBuffer[index * 2] * mCurrentGainL;
             float sampleR = mBuffer[index * 2 + 1] * mCurrentGainR;
 
+            // Mono sum (L+R)/2 dengan peralihan halus
+            mMonoNow += (mMonoTarget.load(std::memory_order_relaxed) - mMonoNow)
+                    * mSmoothing;
+            if (mMonoNow > 0.0f) {
+                const float mono = 0.5f * (sampleL + sampleR);
+                sampleL += (mono - sampleL) * mMonoNow;
+                sampleR += (mono - sampleR) * mMonoNow;
+            }
+
             for (int b = 0; b < kEqBands; ++b) {
                 sampleL = mEq[0][b].process(sampleL);
                 sampleR = mEq[1][b].process(sampleR);
@@ -435,6 +523,7 @@ float rightLevel() const {
             sampleL = processXo(0, sampleL);
             sampleR = processXo(1, sampleR);
 
+            mOutput.process(sampleL, sampleR);
             mDynamics.process(sampleL, sampleR);
 
             const float left = std::max(-1.0f, std::min(1.0f, sampleL));
@@ -532,6 +621,9 @@ private:
     }
 
     Dynamics mDynamics;
+    OutputStage mOutput;
+    std::atomic<float> mMonoTarget{0.0f};
+    float mMonoNow = 0.0f;
     std::array<std::array<XoTarget, 2>, 2> mXoTarget;
     std::array<std::array<XoFilter, 2>, 2> mXo;
     std::array<float, 2> mXoFade{{1.0f, 1.0f}};
@@ -636,6 +728,29 @@ Java_com_asaudio_dlms_NativeDsp_setEqBand(
         jfloat gainDb,
         jfloat q) {
     gPcmEngine.setEqBand(channel, band, freq, gainDb, q);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setOutput(
+        JNIEnv*,
+        jobject,
+        jint channel,
+        jfloat delayMs,
+        jfloat gainDb,
+        jboolean mute,
+        jboolean invert) {
+    gPcmEngine.setOutput(
+            channel, delayMs, gainDb, mute == JNI_TRUE, invert == JNI_TRUE);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setMonoSum(
+        JNIEnv*,
+        jobject,
+        jboolean on) {
+    gPcmEngine.setMonoSum(on == JNI_TRUE);
 }
 
 extern "C"
