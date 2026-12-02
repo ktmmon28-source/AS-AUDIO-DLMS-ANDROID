@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <thread>
+#include <chrono>
 
 // ===== PARAMETRIC EQ =====
 static constexpr int kEqBands = 5;
@@ -307,7 +309,8 @@ private:
     float mGainCoef = 1.0f;
 };
 
-class PcmEngine : public oboe::AudioStreamDataCallback {
+class PcmEngine : public oboe::AudioStreamDataCallback,
+                  public oboe::AudioStreamErrorCallback {
 public:
     PcmEngine() {
         for (auto& channel : mEqTarget) {
@@ -346,17 +349,37 @@ public:
         mEqBypass.store(bypass);
     }
 
+    // Stream terputus (ganti rute audio, Bluetooth, fokus audio, dll):
+    // buka ulang tanpa menghapus isi antrian.
+    void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override {
+        if (!mWanted.load()) return;
+        std::thread([this]() { reopenAfterError(); }).detach();
+    }
+
+    int32_t restarts() const { return mRestarts.load(std::memory_order_relaxed); }
+
+    // Status stream Oboe (angka), -1 kalau sedang dikunci
+    int32_t streamState() {
+        std::unique_lock<std::mutex> lock(mMutex, std::try_to_lock);
+        if (!lock.owns_lock() || !mStream) return -1;
+        return static_cast<int32_t>(mStream->getState());
+    }
+
     bool start(int32_t sampleRate) {
         std::lock_guard<std::mutex> lock(mMutex);
 
+        mWanted.store(false);
         closeLocked();
 
         if (sampleRate <= 0) return false;
+        mRestarts.store(0);
+        mRateInt = sampleRate;
 
         mReadFrame.store(0);
         mWriteFrame.store(0);
         mPrimed = false;
         mStarted = false;
+        mAdaptive = 0;
         mUnderruns.store(0, std::memory_order_relaxed);
 
         // Mulai langsung dari posisi fader saat ini
@@ -373,19 +396,27 @@ public:
         mOutput.reset(mSampleRate);
         mMonoNow = mMonoTarget.load();
 
+        if (!openStreamLocked()) return false;
+        mWanted.store(true);
+        return true;
+    }
+
+    bool openStreamLocked() {
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
                 ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
                 ->setSharingMode(oboe::SharingMode::Shared)
                 ->setFormat(oboe::AudioFormat::Float)
                 ->setChannelCount(2)
-                ->setSampleRate(sampleRate)
+                ->setSampleRate(mRateInt)
                 ->setUsage(oboe::Usage::Media)
                 ->setContentType(oboe::ContentType::Music)
-                ->setDataCallback(this);
+                ->setDataCallback(this)
+                ->setErrorCallback(this);
 
         oboe::Result result = builder.openStream(mStream);
         if (result != oboe::Result::OK || !mStream) {
+            mStream.reset();
             return false;
         }
 
@@ -396,6 +427,23 @@ public:
         }
 
         return true;
+    }
+
+    void reopenAfterError() {
+        // beberapa percobaan, karena rute audio baru kadang belum siap
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            {
+                std::lock_guard<std::mutex> lock(mMutex);
+                if (!mWanted.load()) return;
+                mStream.reset();
+                mPrimed = false;
+                if (openStreamLocked()) {
+                    mRestarts.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        }
     }
 
     int32_t write(const int16_t* samples,
@@ -466,6 +514,7 @@ float rightLevel() const {
     }
 
     void stop() {
+    mWanted.store(false);
     std::lock_guard<std::mutex> lock(mMutex);
 
     mLeftLevel.store(0.0f, std::memory_order_relaxed);
@@ -489,16 +538,15 @@ float rightLevel() const {
         const uint64_t available = writeFrame - readFrame;
         const int32_t prebuffer = mPrebuffer.load(std::memory_order_relaxed);
         if (prebuffer > 0) {
+            // Penahan adaptif: tiap underrun menambah 100 ms (maks. 1 detik),
+            // supaya macet halaman yang lebih lama pun tertahan.
+            const int32_t target = std::min(prebuffer + mAdaptive, 48000);
             if (!mPrimed) {
-                // Mulai pertama menunggu prebuffer penuh; setelah underrun cukup
-                // setengahnya, supaya jeda senyap lebih pendek.
-                const uint64_t need = mStarted
-                        ? static_cast<uint64_t>(prebuffer) / 2
-                        : static_cast<uint64_t>(prebuffer);
-                if (available >= need) { mPrimed = true; mStarted = true; }
+                if (available >= static_cast<uint64_t>(target)) mPrimed = true;
             } else if (available < static_cast<uint64_t>(numFrames)) {
                 mPrimed = false;
                 mUnderruns.fetch_add(1, std::memory_order_relaxed);
+                mAdaptive = std::min(mAdaptive + 4800, 48000);
             }
         } else {
             mPrimed = true;
@@ -588,8 +636,12 @@ private:
     std::array<float, kCapacityFrames * 2> mBuffer{};
 
     std::atomic<int32_t> mPrebuffer{0};
+    std::atomic<bool> mWanted{false};
+    std::atomic<int32_t> mRestarts{0};
+    int32_t mRateInt = 48000;
     bool mPrimed = true;
     bool mStarted = false;
+    int32_t mAdaptive = 0; // hanya dipakai thread audio
     std::atomic<int32_t> mUnderruns{0};
     std::atomic<uint64_t> mReadFrame{0};
     std::atomic<uint64_t> mWriteFrame{0};
@@ -730,6 +782,22 @@ private:
 };
 
 static PcmEngine gPcmEngine;
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_asaudio_dlms_NativeDsp_getPcmRestarts(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.restarts();
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_asaudio_dlms_NativeDsp_getPcmStreamState(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.streamState();
+}
 
 extern "C"
 JNIEXPORT jint JNICALL
