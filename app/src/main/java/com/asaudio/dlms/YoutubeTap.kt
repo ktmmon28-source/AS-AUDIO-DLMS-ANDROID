@@ -52,7 +52,7 @@ class YoutubeTap(
         val ratio = if (elapsedMs > 0) audioMs.toDouble() / elapsedMs else 0.0
         return "t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
             String.format("%.3f", ratio) + ") | antrian ${queuedMs} ms | " +
-            "stream ${NativeDsp.getPcmStreamState()} buka-ulang ${NativeDsp.getPcmRestarts()} | underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
+            "laju ${String.format("%.4f", NativeDsp.getPcmRatio())} | stream ${NativeDsp.getPcmStreamState()} buka-ulang ${NativeDsp.getPcmRestarts()} | underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
             "jeda ${gap}/${maxGapAll} ms | jeda>200ms ${gapsOver200.get()} | $lastInfo"
     }
 
