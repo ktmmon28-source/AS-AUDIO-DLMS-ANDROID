@@ -512,6 +512,17 @@ h2 {
 .preset-row button.load { background:#087eaa; border:1px solid #43caff; color:#fff; }
 .preset-row button.delete { background:#3a1c22; border:1px solid #8c3a45; color:#ffb9c0; }
 #presetMessage { min-height:16px; margin-top:8px; color:#5ff5ff; font-size:12px; }
+
+/* ===== AS AUDIO OUTPUT ===== */
+.out-block { margin-top:14px; padding:12px; background:#0b1723; border:1px solid #29465c; border-left:4px solid #43caff; border-radius:9px; }
+.out-block.r { border-left-color:#ff8f5a; }
+.out-block input[type=range] { width:100%; height:30px; accent-color:#35c5ff; }
+.out-block .channel-head { margin-top:10px; }
+.out-block .channel-head:first-child { margin-top:0; }
+.out-buttons { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+.out-buttons button { margin:0; padding:11px 2px; font-size:11px; background:#18364a; border:1px solid #315b74; color:#d9f3ff; }
+.out-buttons button.mute.active { background:#d51f2a; border-color:#ff7b82; color:#fff; }
+.out-buttons button.invert.active { background:#a15e0a; border-color:#ffb347; color:#fff; }
 </style>
 
 </head>
@@ -786,6 +797,43 @@ h2 {
             <button type="button" id="xoReset">RESET XOVER</button>
         </div>
     </div>
+
+    <div class="section">
+        <div class="section-title">OUTPUT • DELAY / GAIN / FASE</div>
+
+        <div class="eq-row eq-actions">
+            <button type="button" id="outMono">MONO L+R : OFF</button>
+            <button type="button" id="outLink">LINK : OFF</button>
+        </div>
+
+        <div class="out-block l">
+            <div class="channel-head"><span>OUTPUT L</span><span></span></div>
+            <div class="channel-head"><span>DELAY</span><span id="outDelayLValue"></span></div>
+            <input type="range" id="outDelayL" min="0" max="100" step="0.1" aria-label="Delay L">
+            <div class="channel-head"><span>GAIN</span><span id="outGainLValue"></span></div>
+            <input type="range" id="outGainL" min="-60" max="6" step="0.5" aria-label="Gain output L">
+            <div class="out-buttons">
+                <button type="button" class="mute" id="outMuteL">MUTE L</button>
+                <button type="button" class="invert" id="outInvL">FASE L : NORMAL</button>
+            </div>
+        </div>
+        <div class="out-block r">
+            <div class="channel-head"><span>OUTPUT R</span><span></span></div>
+            <div class="channel-head"><span>DELAY</span><span id="outDelayRValue"></span></div>
+            <input type="range" id="outDelayR" min="0" max="100" step="0.1" aria-label="Delay R">
+            <div class="channel-head"><span>GAIN</span><span id="outGainRValue"></span></div>
+            <input type="range" id="outGainR" min="-60" max="6" step="0.5" aria-label="Gain output R">
+            <div class="out-buttons">
+                <button type="button" class="mute" id="outMuteR">MUTE R</button>
+                <button type="button" class="invert" id="outInvR">FASE R : NORMAL</button>
+            </div>
+        </div>
+
+        <div class="eq-row">
+            <button type="button" id="outReset">RESET OUTPUT</button>
+        </div>
+        <div class="graph-hint">Delay 0–100 ms (1 ms ≈ 34 cm). Gain maks +6 dB. Limiter tetap paling akhir.</div>
+    </div>
 </div>
 
     <div class="status" id="status">
@@ -885,7 +933,7 @@ function showMenu(menu, button) {
         if (output) output.style.display = "block";
         window.drawXoGraph();
         if (status) {
-            status.textContent = "AS AUDIO XOVER - STEREO READY";
+            status.textContent = "AS AUDIO OUTPUT - STEREO READY";
         }
     } else {
         if (status) {
@@ -1225,7 +1273,7 @@ const ASStore = (() => {
     const LAST = "asaudio.last.v1";
     const PRESETS = "asaudio.presets.v1";
     // urutan penerapan: pengaman (xover, limiter) dulu, volume paling akhir
-    const ORDER = ["xover", "dynamics", "eq", "input"];
+    const ORDER = ["xover", "output", "dynamics", "eq", "input"];
     const modules = {};
     let ready = false;
     let timer = null;
@@ -2280,6 +2328,120 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     refresh();
 })();
 // ===== END DYNAMICS UI =====
+
+// ===== AS AUDIO OUTPUT UI =====
+(() => {
+    const el = id => document.getElementById(id);
+    const SIDES = ["L", "R"];
+    const makeChannel = () => ({ delay: 0, gain: 0, mute: false, invert: false });
+    const out = [makeChannel(), makeChannel()];
+    let mono = false;
+    let linked = false;
+    const native = name => window.Android && Android[name];
+
+    function send(ch) {
+        if (!native("setOutput")) return;
+        const p = out[ch];
+        Android.setOutput(ch, p.delay, p.gain, p.mute, p.invert);
+    }
+
+    function sendAll() {
+        send(0);
+        send(1);
+        if (native("setMonoSum")) Android.setMonoSum(mono);
+    }
+
+    function refresh() {
+        SIDES.forEach((side, ch) => {
+            const p = out[ch];
+            el("outDelay" + side).value = p.delay;
+            el("outGain" + side).value = p.gain;
+            el("outDelay" + side + "Value").textContent =
+                p.delay.toFixed(1) + " ms • " + (p.delay * 0.343).toFixed(2) + " m";
+            el("outGain" + side + "Value").textContent =
+                p.gain <= -60 ? "-∞ dB" : p.gain.toFixed(1) + " dB";
+            el("outMute" + side).classList.toggle("active", p.mute);
+            el("outMute" + side).textContent = (p.mute ? "UNMUTE " : "MUTE ") + side;
+            el("outInv" + side).classList.toggle("active", p.invert);
+            el("outInv" + side).textContent =
+                "FASE " + side + " : " + (p.invert ? "BALIK" : "NORMAL");
+        });
+        el("outMono").classList.toggle("active", mono);
+        el("outMono").textContent = "MONO L+R : " + (mono ? "ON" : "OFF");
+        el("outLink").classList.toggle("active", linked);
+        el("outLink").textContent = "LINK : " + (linked ? "ON" : "OFF");
+    }
+
+    function change(ch, key, value) {
+        out[ch][key] = value;
+        send(ch);
+        if (linked) {
+            out[1 - ch][key] = value;
+            send(1 - ch);
+        }
+        refresh();
+    }
+
+    SIDES.forEach((side, ch) => {
+        el("outDelay" + side).addEventListener("input", e => change(ch, "delay", +e.target.value));
+        el("outGain" + side).addEventListener("input", e => change(ch, "gain", +e.target.value));
+        el("outMute" + side).onclick = () => change(ch, "mute", !out[ch].mute);
+        el("outInv" + side).onclick = () => change(ch, "invert", !out[ch].invert);
+    });
+
+    el("outMono").onclick = () => {
+        mono = !mono;
+        if (native("setMonoSum")) Android.setMonoSum(mono);
+        refresh();
+    };
+
+    el("outLink").onclick = () => {
+        if (!linked && JSON.stringify(out[0]) !== JSON.stringify(out[1]) &&
+            !window.confirm("Setelan OUTPUT L akan disalin ke R. Lanjutkan?")) return;
+        linked = !linked;
+        if (linked) {
+            out[1] = Object.assign({}, out[0]);
+            sendAll();
+        }
+        refresh();
+    };
+
+    el("outReset").onclick = () => {
+        if (!window.confirm(
+            "Reset OUTPUT? Delay 0, gain 0 dB, tanpa mute, fase normal, mono OFF.")) return;
+        out[0] = makeChannel();
+        out[1] = makeChannel();
+        mono = false;
+        sendAll();
+        refresh();
+    };
+
+    ASStore.register("output", {
+        get: () => ({
+            channels: out.map(p => Object.assign({}, p)),
+            mono: mono, link: linked
+        }),
+        set: d => {
+            [0, 1].forEach(ch => {
+                const p = (d.channels && d.channels[ch]) || {};
+                out[ch] = {
+                    delay: ASStore.num(p.delay, 0, 100, 0),
+                    gain: ASStore.num(p.gain, -60, 6, 0),
+                    mute: ASStore.bool(p.mute, false),
+                    invert: ASStore.bool(p.invert, false)
+                };
+            });
+            mono = ASStore.bool(d.mono, false);
+            linked = ASStore.bool(d.link, false);
+            sendAll();
+            refresh();
+        }
+    });
+
+    sendAll();
+    refresh();
+})();
+// ===== END OUTPUT UI =====
 
 // ===== AS AUDIO PRESET UI =====
 (() => {
