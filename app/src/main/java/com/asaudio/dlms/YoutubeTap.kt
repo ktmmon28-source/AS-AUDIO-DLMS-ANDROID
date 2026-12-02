@@ -30,6 +30,21 @@ class YoutubeTap(
     @Volatile private var dspOn = false
     @Volatile private var streamRate = 48000
 
+    // Diagnosis: dibaca halaman tiap detik
+    private val chunkCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val droppedCount = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var lastChunkAt = 0L
+    @Volatile private var maxGapMs = 0L
+
+    fun stats(): String {
+        val gap = maxGapMs
+        maxGapMs = 0
+        val queuedMs = NativeDsp.getPcmQueuedFrames() * 1000 / streamRate
+        return "antrian ${queuedMs} ms | underrun ${NativeDsp.getPcmUnderruns()} | " +
+            "dibuang ${droppedCount.get()} | jeda data terpanjang ${gap} ms | " +
+            "paket ${chunkCount.get()}"
+    }
+
     private val density = activity.resources.displayMetrics.density
 
     private val hookJs: String by lazy {
@@ -64,11 +79,21 @@ class YoutubeTap(
         @JavascriptInterface
         fun pcm(b64: String) {
             if (!dspOn) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (lastChunkAt != 0L) {
+                val gap = now - lastChunkAt
+                if (gap > maxGapMs) maxGapMs = gap
+            }
+            lastChunkAt = now
+            chunkCount.incrementAndGet()
             try {
                 val bytes = Base64.decode(b64, Base64.NO_WRAP)
                 val n = bytes.size / 2
                 if (n == 0) return
-                if (NativeDsp.getPcmQueuedFrames() > MAX_QUEUED_FRAMES) return
+                if (NativeDsp.getPcmQueuedFrames() > MAX_QUEUED_FRAMES) {
+                    droppedCount.incrementAndGet()
+                    return
+                }
                 val s = ShortArray(n)
                 ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s)
                 var off = 0
@@ -176,6 +201,7 @@ class YoutubeTap(
                 NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 if (NativeDsp.startPcmStream(streamRate)) {
                     dspOn = true
+                    chunkCount.set(0); droppedCount.set(0); maxGapMs = 0; lastChunkAt = 0L
                     activity.runOnUiThread {
                         view?.evaluateJavascript("window.__asSetDsp && window.__asSetDsp(true);", null)
                         onDspChanged(true)
