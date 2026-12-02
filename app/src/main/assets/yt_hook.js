@@ -3,21 +3,16 @@
     window.__asHook = true;
 
     var ctx = null, proc = null, mute = null, src = null, tapped = null;
-    var dsp = false;
+    var dsp = false, initializing = false;
 
-    function ensureCtx() {
-        if (ctx) return ctx;
-        var AC = window.AudioContext || window.webkitAudioContext;
-        try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
-        proc = ctx.createScriptProcessor(2048, 2, 2);
-        mute = ctx.createGain();
-        mute.gain.value = 0;
-        proc.onaudioprocess = onProc;
-        proc.connect(mute);
-        mute.connect(ctx.destination);
-        try { ASYT.rate(Math.round(ctx.sampleRate)); } catch (e) {}
-        return ctx;
-    }
+    var WORKLET =
+        "class P extends AudioWorkletProcessor{" +
+        "constructor(){super();this.n=0;this.l=new Float32Array(2048);this.r=new Float32Array(2048);}" +
+        "process(i){var a=i[0];if(!a||!a[0])return true;var L=a[0],R=a[1]||a[0];" +
+        "for(var k=0;k<L.length;k++){this.l[this.n]=L[k];this.r[this.n]=R[k];this.n++;" +
+        "if(this.n===2048){this.port.postMessage({l:this.l,r:this.r},[this.l.buffer,this.r.buffer]);" +
+        "this.l=new Float32Array(2048);this.r=new Float32Array(2048);this.n=0;}}return true;}}" +
+        "registerProcessor('as-tap',P);";
 
     function toBase64(u8) {
         var s = "", step = 8192;
@@ -27,11 +22,9 @@
         return btoa(s);
     }
 
-    function onProc(e) {
+    function send(L, R) {
         if (!dsp) return;
-        var ib = e.inputBuffer, n = ib.length;
-        var L = ib.getChannelData(0);
-        var R = ib.numberOfChannels > 1 ? ib.getChannelData(1) : L;
+        var n = L.length;
         var out = new Int16Array(n * 2);
         for (var i = 0; i < n; i++) {
             var l = L[i], r = R[i];
@@ -43,29 +36,80 @@
         try { ASYT.pcm(toBase64(new Uint8Array(out.buffer))); } catch (err) {}
     }
 
+    function info(m) { try { ASYT.info(m); } catch (e) {} }
+
+    function link(cb) {
+        proc.connect(mute);
+        mute.connect(ctx.destination);
+        try { ASYT.rate(Math.round(ctx.sampleRate)); } catch (e) {}
+        initializing = false;
+        cb();
+    }
+
+    // AudioWorklet berjalan di thread audio (tidak terganggu halaman yang sibuk);
+    // kalau gagal dimuat, jatuh ke ScriptProcessor.
+    function init(cb) {
+        if (ctx) { cb(); return; }
+        initializing = true;
+        var AC = window.AudioContext || window.webkitAudioContext;
+        try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
+        mute = ctx.createGain();
+        mute.gain.value = 0;
+
+        function useScriptProcessor(why) {
+            info("ScriptProcessor dipakai" + (why ? " (" + why + ")" : ""));
+            proc = ctx.createScriptProcessor(4096, 2, 2);
+            proc.onaudioprocess = function (e) {
+                var ib = e.inputBuffer;
+                send(ib.getChannelData(0),
+                     ib.numberOfChannels > 1 ? ib.getChannelData(1) : ib.getChannelData(0));
+            };
+            link(cb);
+        }
+
+        if (ctx.audioWorklet && window.Blob && window.URL && URL.createObjectURL) {
+            var url;
+            try {
+                url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+            } catch (e) { useScriptProcessor("blob"); return; }
+            ctx.audioWorklet.addModule(url).then(function () {
+                proc = new AudioWorkletNode(ctx, "as-tap", {
+                    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]
+                });
+                proc.port.onmessage = function (e) { send(e.data.l, e.data.r); };
+                info("AudioWorklet dipakai");
+                link(cb);
+            }).catch(function (err) {
+                useScriptProcessor(err && err.message);
+            });
+        } else {
+            useScriptProcessor("tanpa worklet");
+        }
+    }
+
     function route() {
-        if (!src || !ctx) return;
+        if (!src || !ctx || !proc) return;
         try { src.disconnect(); } catch (e) {}
         if (dsp) src.connect(proc); else src.connect(ctx.destination);
     }
 
     function tap(v) {
-        ensureCtx();
-        try {
-            src = ctx.createMediaElementSource(v);
-        } catch (e) {
-            try { ASYT.info("tap gagal: " + e.message); } catch (x) {}
-            tapped = v;
-            return;
-        }
         tapped = v;
-        route();
-        try { ASYT.info("audio YouTube tersambung ke DSP"); } catch (x) {}
+        init(function () {
+            try {
+                src = ctx.createMediaElementSource(v);
+            } catch (e) {
+                info("tap gagal: " + e.message);
+                return;
+            }
+            route();
+            info("audio YouTube tersambung ke DSP");
+        });
     }
 
     setInterval(function () {
         var v = document.querySelector("video");
-        if (v && v !== tapped) tap(v);
+        if (v && v !== tapped && !initializing) tap(v);
         if (ctx && ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
     }, 800);
 
