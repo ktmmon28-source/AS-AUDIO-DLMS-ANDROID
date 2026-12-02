@@ -39,8 +39,8 @@ class YoutubeTap(
     companion object {
         private const val TAG = "AS_AUDIO_YT"
         private const val HOME = "https://m.youtube.com/"
-        private const val MAX_QUEUED_FRAMES = 30000L // lebih dari ini dibuang agar tidak makin telat
-        private const val PREBUFFER_FRAMES = 9600 // 200 ms penahan jitter
+        private const val MAX_QUEUED_FRAMES = 52000L // lebih dari ini dibuang agar tidak makin telat
+        private const val PREBUFFER_FRAMES = 19200 // 400 ms penahan jitter
         private val ALLOWED = listOf("youtube.com", "youtu.be", "google.com", "gstatic.com")
 
         fun isAllowedHost(host: String?): Boolean {
