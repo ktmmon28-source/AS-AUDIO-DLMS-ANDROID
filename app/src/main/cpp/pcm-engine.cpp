@@ -357,6 +357,7 @@ public:
         mWriteFrame.store(0);
         mPrimed = false;
         mStarted = false;
+        mUnderruns.store(0, std::memory_order_relaxed);
 
         // Mulai langsung dari posisi fader saat ini
         mCurrentGainL = mTargetGainL.load(std::memory_order_relaxed);
@@ -451,6 +452,10 @@ float rightLevel() const {
 }
     // Prebuffer (frame). 0 = mati. Dipakai aliran langsung (YouTube) supaya
     // jitter pengiriman data tidak membuat suara putus-putus.
+    int32_t underruns() const {
+        return mUnderruns.load(std::memory_order_relaxed);
+    }
+
     void setPrebuffer(int32_t frames) {
         mPrebuffer.store(frames < 0 ? 0 : frames, std::memory_order_relaxed);
     }
@@ -493,6 +498,7 @@ float rightLevel() const {
                 if (available >= need) { mPrimed = true; mStarted = true; }
             } else if (available < static_cast<uint64_t>(numFrames)) {
                 mPrimed = false;
+                mUnderruns.fetch_add(1, std::memory_order_relaxed);
             }
         } else {
             mPrimed = true;
@@ -584,6 +590,7 @@ private:
     std::atomic<int32_t> mPrebuffer{0};
     bool mPrimed = true;
     bool mStarted = false;
+    std::atomic<int32_t> mUnderruns{0};
     std::atomic<uint64_t> mReadFrame{0};
     std::atomic<uint64_t> mWriteFrame{0};
     std::atomic<float> mLeftLevel{0.0f};
@@ -723,6 +730,14 @@ private:
 };
 
 static PcmEngine gPcmEngine;
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_asaudio_dlms_NativeDsp_getPcmUnderruns(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.underruns();
+}
 
 extern "C"
 JNIEXPORT void JNICALL
