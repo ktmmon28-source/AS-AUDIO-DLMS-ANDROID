@@ -1026,6 +1026,7 @@ function showMenu(menu, button) {
     let posTimer = null;
     let dspOn = false;
     let firstOpen = true;
+    let statTimer = null;
 
     function say(t) { msg.textContent = t; }
 
@@ -1061,10 +1062,15 @@ function showMenu(menu, button) {
             firstOpen = false;
             Android.ytSetDsp(true);
         }
+        if (statTimer) clearInterval(statTimer);
+        statTimer = setInterval(function () {
+            if (dspOn && Android.ytStats) say(Android.ytStats());
+        }, 1000);
     };
 
     window.ytLeave = function () {
         if (posTimer) { clearInterval(posTimer); posTimer = null; }
+        if (statTimer) { clearInterval(statTimer); statTimer = null; }
         if (window.Android && Android.ytHide) Android.ytHide();
     };
 
