@@ -412,12 +412,6 @@ public:
 
         const int32_t framesToWrite = static_cast<int32_t>(
                 std::min<uint64_t>(inputFrames, available));
-        __android_log_print(
-        ANDROID_LOG_INFO,
-        "AS_AUDIO_METER",
-        "sampleCount=%d channels=%d inputFrames=%d framesToWrite=%d",
-        sampleCount, channels, inputFrames, framesToWrite
-);
         for (int32_t i = 0; i < framesToWrite; ++i) {
             const uint64_t index = (writeFrame + i) & kMask;
 
