@@ -51,6 +51,8 @@ object NativeDsp {
 
     external fun setPcmPrebuffer(frames: Int)
 
+    external fun getPcmUnderruns(): Int
+
     external fun stopPcmStream()
     external fun getPcmLeftLevel(): Float
 external fun getPcmRightLevel(): Float
