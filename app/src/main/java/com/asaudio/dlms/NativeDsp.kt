@@ -21,6 +21,14 @@ object NativeDsp {
     external fun setLimiter(on: Boolean, ceilingDb: Float, releaseMs: Float)
     external fun getCompReduction(): Float
     external fun getLimiterReduction(): Float
+    external fun setOutput(
+        channel: Int,
+        delayMs: Float,
+        gainDb: Float,
+        mute: Boolean,
+        invert: Boolean
+    )
+    external fun setMonoSum(on: Boolean)
     external fun setEqBypass(bypass: Boolean)
     external fun setInputGain(
         leftDb: Float,
