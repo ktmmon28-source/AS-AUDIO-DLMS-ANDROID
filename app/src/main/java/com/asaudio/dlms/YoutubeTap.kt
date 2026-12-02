@@ -42,6 +42,7 @@ class YoutubeTap(
     private val framesReceived = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var startedAt = 0L
     @Volatile private var lastInfo = "-"
+    @Volatile private var videoRate = 0.0
 
     // Laju data masuk yang diukur dalam jendela ~10 detik terakhir (1,000 = tepat waktu nyata)
     private val rateWindow = ArrayDeque<Pair<Long, Long>>()
@@ -67,7 +68,7 @@ class YoutubeTap(
         val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt
         val audioMs = framesReceived.get() * 1000 / streamRate
         val ratio = if (elapsedMs > 0) audioMs.toDouble() / elapsedMs else 0.0
-        return "masuk ${String.format("%.3f", windowRate())}x | t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
+        return "masuk ${String.format("%.3f", windowRate())}x video ${String.format("%.3f", videoRate)}x | t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
             String.format("%.3f", ratio) + ") | antrian ${queuedMs} ms | " +
             "laju ${String.format("%.4f", NativeDsp.getPcmRatio())} | stream ${NativeDsp.getPcmStreamState()} buka-ulang ${NativeDsp.getPcmRestarts()} | underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
             "jeda ${gap}/${maxGapAll} ms | jeda>200ms ${gapsOver200.get()} | $lastInfo"
@@ -152,6 +153,11 @@ class YoutubeTap(
                 NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 NativeDsp.startPcmStream(hz)
             }
+        }
+
+        @JavascriptInterface
+        fun vrate(x: Double) {
+            videoRate = x
         }
 
         @JavascriptInterface
