@@ -356,6 +356,7 @@ public:
         mReadFrame.store(0);
         mWriteFrame.store(0);
         mPrimed = false;
+        mStarted = false;
 
         // Mulai langsung dari posisi fader saat ini
         mCurrentGainL = mTargetGainL.load(std::memory_order_relaxed);
@@ -484,7 +485,12 @@ float rightLevel() const {
         const int32_t prebuffer = mPrebuffer.load(std::memory_order_relaxed);
         if (prebuffer > 0) {
             if (!mPrimed) {
-                if (available >= static_cast<uint64_t>(prebuffer)) mPrimed = true;
+                // Mulai pertama menunggu prebuffer penuh; setelah underrun cukup
+                // setengahnya, supaya jeda senyap lebih pendek.
+                const uint64_t need = mStarted
+                        ? static_cast<uint64_t>(prebuffer) / 2
+                        : static_cast<uint64_t>(prebuffer);
+                if (available >= need) { mPrimed = true; mStarted = true; }
             } else if (available < static_cast<uint64_t>(numFrames)) {
                 mPrimed = false;
             }
@@ -577,6 +583,7 @@ private:
 
     std::atomic<int32_t> mPrebuffer{0};
     bool mPrimed = true;
+    bool mStarted = false;
     std::atomic<uint64_t> mReadFrame{0};
     std::atomic<uint64_t> mWriteFrame{0};
     std::atomic<float> mLeftLevel{0.0f};
