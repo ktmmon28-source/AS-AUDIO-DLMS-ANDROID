@@ -55,7 +55,9 @@
         try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
         ctx.onstatechange = function () { info("ctx " + ctx.state); };
         mute = ctx.createGain();
-        mute.gain.value = 0;
+        // Bukan 0 mutlak: -80 dB tidak terdengar, tapi keluaran tidak dianggap
+        // "hening total" sehingga jam audio halaman tetap mengikuti perangkat.
+        mute.gain.value = 0.0001;
 
         function useScriptProcessor(why) {
             info("ScriptProcessor dipakai" + (why ? " (" + why + ")" : ""));
@@ -125,6 +127,20 @@
         if (v && v !== tapped && !initializing) tap(v);
         if (ctx && ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
     }, 800);
+
+    // Kecepatan putar video terhadap jam dinding (1,000 = normal), jendela ~10 dtk
+    var vs = [];
+    setInterval(function () {
+        var v = tapped;
+        if (!v || v.paused || v.seeking || v.readyState < 3) { vs = []; return; }
+        var now = performance.now();
+        vs.push([now, v.currentTime]);
+        while (vs.length > 1 && now - vs[0][0] > 10000) vs.shift();
+        var dt = (now - vs[0][0]) / 1000;
+        if (dt >= 3) {
+            try { ASYT.vrate((v.currentTime - vs[0][1]) / dt); } catch (e) {}
+        }
+    }, 1000);
 
     window.__asSetDsp = function (on) {
         dsp = !!on;
