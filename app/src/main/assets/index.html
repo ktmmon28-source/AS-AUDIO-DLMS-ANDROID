@@ -524,6 +524,24 @@ h2 {
 .out-buttons button.mute.active { background:#d51f2a; border-color:#ff7b82; color:#fff; }
 .out-buttons button.invert.active { background:#a15e0a; border-color:#ffb347; color:#fff; }
 
+/* ===== HOME ===== */
+.home-head { display:flex; align-items:center; justify-content:space-between; margin:2px 0 14px; }
+.home-title { font-size:26px; font-weight:bold; letter-spacing:3px; color:#fff; }
+.home-sub { font-size:11px; color:#7fb5d4; margin-top:2px; }
+.home-source { font-size:12px; font-weight:bold; letter-spacing:1px; color:#7895a9; padding:6px 10px; border:1px solid #24506b; border-radius:999px; white-space:nowrap; }
+.home-source.on { color:#32e6a1; border-color:#2a8a64; background:#0c2a22; }
+.home-chips { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.home-chip { margin:0; padding:10px; text-align:left; background:#10283a; border:1px solid #1d4660; border-radius:9px; color:#eaf4ff; }
+.home-chip small { display:block; font-size:10px; letter-spacing:1px; color:#55caff; margin-bottom:3px; }
+.home-chip b { display:block; font-size:13px; font-weight:600; }
+.home-chip.warn { border-color:#a15e0a; }
+.home-chip.warn small { color:#ffb347; }
+.home-presets { display:flex; flex-wrap:wrap; gap:8px; }
+.home-presets button { margin:0; padding:9px 12px; font-size:13px; background:#10283a; border:1px solid #1d4660; border-radius:8px; color:#eaf4ff; }
+.home-presets button.active { background:#0a7a3a; border-color:#3be28a; color:#fff; }
+.home-presets .home-empty { font-size:12px; color:#7895a9; }
+.home-youtube { width:100%; margin:0; }
+
 /* ===== KONFIRMASI ===== */
 .as-modal-back { position:fixed; inset:0; z-index:5000; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; padding:24px; }
 .as-modal { width:100%; max-width:340px; background:#0f2233; border:1px solid #2d6a8f; border-radius:12px; padding:18px; }
@@ -547,40 +565,52 @@ h2 {
 <body>
 <div class="panel">
 <div id="homeScreen">
-    <h1>AS AUDIO</h1>
-    <h2>DLMS ANDROID</h2>
-    <p class="subtitle">Digital Loudspeaker Management System</p>
-  <div class="section">
-    <div class="section-title">SYSTEM OVERVIEW</div>
+    <div class="home-head">
+        <div>
+            <div class="home-title">AS AUDIO</div>
+            <div class="home-sub">Pengolah audio digital stereo</div>
+        </div>
+        <div class="home-source" id="homeSource">● SIAP</div>
+    </div>
 
-    <div style="text-align:center; padding:12px 5px;">
-        <div style="color:#42caff; font-size:12px; letter-spacing:2px;">
-            DIGITAL AUDIO PROCESSOR
+    <div class="section">
+        <div class="section-title">LEVEL KELUARAN</div>
+
+        <div class="channel">
+            <div class="channel-head">
+                <span>KIRI (L)</span>
+                <span id="leftValue">0.000</span>
+            </div>
+            <div class="track">
+                <div class="bar" id="leftBar"></div>
+            </div>
         </div>
 
-        <div style="font-size:25px; font-weight:bold; margin:12px 0; color:#ffffff;">
-            STEREO L / R
-        </div>
-
-        <div style="color:#32e6a1; font-size:12px;">
-            ● ANDROID ENGINE READY
+        <div class="channel">
+            <div class="channel-head">
+                <span>KANAN (R)</span>
+                <span id="rightValue">0.000</span>
+            </div>
+            <div class="track">
+                <div class="bar" id="rightBar"></div>
+            </div>
         </div>
     </div>
 
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-        <div style="background:#10283a; padding:14px; border-radius:9px; text-align:center;">
-            <div style="color:#55caff; font-size:12px;">INPUT LEFT</div>
-            <strong style="font-size:22px;">L</strong>
-        </div>
-
-        <div style="background:#10283a; padding:14px; border-radius:9px; text-align:center;">
-            <div style="color:#55caff; font-size:12px;">INPUT RIGHT</div>
-            <strong style="font-size:22px;">R</strong>
-        </div>
+    <div class="section">
+        <div class="section-title">SETELAN AKTIF</div>
+        <div class="home-chips" id="homeChips"></div>
     </div>
 
-    <div class="note">AS AUDIO • DIGITAL LOUDSPEAKER MANAGEMENT</div>
-  </div>
+    <div class="section">
+        <div class="section-title">PRESET CEPAT</div>
+        <div class="home-presets" id="homePresets"></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">SUMBER SUARA</div>
+        <button type="button" class="home-youtube" id="homeYoutube">▶ BUKA YOUTUBE</button>
+    </div>
 
     <div class="section">
         <div class="section-title">LOCAL MP3 PLAYER</div>
@@ -613,35 +643,6 @@ h2 {
         </div>
 
         <div class="playlist" id="playlist"></div>
-    </div>
-    <button onclick="testAudioCapture()">
-        TEST AUDIO CAPTURE
-    </button>
-
-    <div class="section">
-        <div class="section-title">STEREO PCM MONITOR</div>
-
-        <div class="channel">
-            <div class="channel-head">
-                <span>LEFT CHANNEL (L)</span>
-                <span id="leftValue">0.000</span>
-            </div>
-            <div class="track">
-                <div class="bar" id="leftBar"></div>
-            </div>
-        </div>
-
-        <div class="channel">
-            <div class="channel-head">
-                <span>RIGHT CHANNEL (R)</span>
-                <span id="rightValue">0.000</span>
-            </div>
-            <div class="track">
-                <div class="bar" id="rightBar"></div>
-            </div>
-        </div>
-
-        <div class="note">PCM 48 kHz • 16-BIT • STEREO</div>
     </div>
 </div><!-- /homeScreen -->
 
@@ -972,6 +973,7 @@ function showMenu(menu, button) {
 
     if (menu === "HOME") {
         if (home) home.style.display = "block";
+        if (window.homeRefresh) window.homeRefresh();
         if (status) {
             status.textContent = "AS AUDIO HOME - SYSTEM READY";
         }
@@ -1040,6 +1042,8 @@ function showMenu(menu, button) {
         dspBtn.textContent = dspOn ? "DSP: ON" : "DSP: OFF";
         dspBtn.classList.toggle("active", dspOn);
     }
+
+    window.ytIsOn = function () { return dspOn; };
 
     window.onYtDsp = function (on) {
         dspOn = !!on;
@@ -2701,9 +2705,137 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
 
     el("presetSave").onclick = save;
     render();
+    window.asPresetList = list;
+    window.asPresetLoad = load;
 })();
 // ===== END PRESET UI =====
 
+// ===== HOME =====
+(() => {
+    const el = id => document.getElementById(id);
+    const goMenu = name => {
+        const btn = [...document.querySelectorAll(".bottom-nav .nav-item")]
+            .find(b => b.querySelector("small").textContent === name);
+        if (btn) showMenu(name, btn);
+    };
+    let chipsKey = "";
+    let presetsKey = "";
+
+    function chip(menu, title, value, warn) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "home-chip" + (warn ? " warn" : "");
+        const s = document.createElement("small");
+        s.textContent = title;
+        const v = document.createElement("b");
+        v.textContent = value;
+        b.appendChild(s);
+        b.appendChild(v);
+        b.onclick = () => goMenu(menu);
+        return b;
+    }
+
+    const dbText = v => (v > 0 ? "+" : "") + Number(v).toFixed(1) + " dB";
+    const hz = f => f >= 1000 ? (f / 1000).toFixed(f % 1000 ? 1 : 0) + "k" : String(Math.round(f));
+
+    function chipList() {
+        const d = ASStore.snapshot();
+        const list = [];
+
+        const i = d.input;
+        const inMute = i.muteL && i.muteR;
+        list.push(["INPUT", "INPUT",
+            inMute ? "MUTE" : "L " + dbText(i.muteL ? -60 : i.left) + " · R " + dbText(i.muteR ? -60 : i.right),
+            inMute]);
+
+        const e = d.eq;
+        const eqActive = e.bands.some(ch => ch.some(p => Math.abs(p.gain) > 0.05));
+        list.push(["EQ", "EQ",
+            e.bypass ? "BYPASS" : (eqActive ? "AKTIF" : "FLAT"), e.bypass]);
+
+        const x = d.xover.channels[0];
+        const xo = [];
+        if (x[0].type > 0) xo.push("HPF " + hz(x[0].freq));
+        if (x[1].type > 0) xo.push("LPF " + hz(x[1].freq));
+        list.push(["OUTPUT", "CROSSOVER", xo.length ? xo.join(" · ") : "FULL RANGE", false]);
+
+        const dy = d.dynamics;
+        const dyn = [];
+        if (dy.comp.on) dyn.push("COMP");
+        if (dy.limiter.on) dyn.push("LIMIT " + dy.limiter.ceiling.toFixed(0) + " dB");
+        list.push(["DYNAMICS", "DYNAMICS", dyn.length ? dyn.join(" · ") : "OFF", false]);
+
+        const o = d.output;
+        const parts = [];
+        const delay = Math.max(o.channels[0].delay, o.channels[1].delay);
+        if (delay > 0) parts.push("DELAY " + delay.toFixed(1) + " ms");
+        if (o.mono) parts.push("MONO");
+        if (o.channels[0].mute || o.channels[1].mute) parts.push("MUTE");
+        list.push(["OUTPUT", "OUTPUT", parts.length ? parts.join(" · ") : "NORMAL",
+            o.channels[0].mute || o.channels[1].mute]);
+
+        return list;
+    }
+
+    function renderChips() {
+        const list = chipList();
+        const key = JSON.stringify(list);
+        if (key === chipsKey) return;
+        chipsKey = key;
+        const box = el("homeChips");
+        box.textContent = "";
+        list.forEach(c => box.appendChild(chip(c[0], c[1], c[2], c[3])));
+    }
+
+    function renderPresets() {
+        const presets = window.asPresetList ? window.asPresetList() : [];
+        const current = JSON.stringify(ASStore.snapshot());
+        const key = JSON.stringify(presets.map(p => p.name)) + "|" +
+            presets.map(p => JSON.stringify(p.data) === current ? "1" : "0").join("");
+        if (key === presetsKey) return;
+        presetsKey = key;
+        const box = el("homePresets");
+        box.textContent = "";
+        if (!presets.length) {
+            const t = document.createElement("div");
+            t.className = "home-empty";
+            t.textContent = "Belum ada preset. Simpan di menu PRESET.";
+            box.appendChild(t);
+            return;
+        }
+        presets.forEach(p => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = p.name;
+            if (JSON.stringify(p.data) === current) b.classList.add("active");
+            b.onclick = () => window.asPresetLoad(p.name);
+            box.appendChild(b);
+        });
+    }
+
+    function renderSource() {
+        const src = el("homeSource");
+        const yt = window.ytIsOn && window.ytIsOn();
+        const mp3 = currentTrack >= 0 &&
+            el("playButton").textContent.includes("PAUSE");
+        src.classList.toggle("on", !!(yt || mp3));
+        src.textContent = yt ? "● YOUTUBE" : (mp3 ? "● MP3" : "● SIAP");
+    }
+
+    window.homeRefresh = function () {
+        renderSource();
+        renderChips();
+        renderPresets();
+    };
+
+    el("homeYoutube").onclick = () => goMenu("YOUTUBE");
+
+    setInterval(() => {
+        if (el("homeScreen").style.display !== "none") window.homeRefresh();
+    }, 700);
+    window.homeRefresh();
+})();
+// ===== END HOME =====
 // Semua menu sudah siap: pulihkan setelan terakhir
 if (ASStore.start()) {
     const status = document.getElementById("status");
