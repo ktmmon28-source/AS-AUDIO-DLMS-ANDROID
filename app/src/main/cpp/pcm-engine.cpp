@@ -575,7 +575,7 @@ float rightLevel() const {
                         (static_cast<double>(numFrames) / (4.0 * 48000.0));
             }
             const double err = mAvg - target;
-            const double ratio = 1.0 + std::max(-0.03, std::min(0.03, err / 240000.0));
+            const double ratio = 1.0 + std::max(-0.08, std::min(0.08, err / 240000.0));
             mRatio.store(static_cast<float>(ratio), std::memory_order_relaxed);
 
             double pos = mPos;
