@@ -68,20 +68,32 @@
             link(cb);
         }
 
-        if (ctx.audioWorklet && window.Blob && window.URL && URL.createObjectURL) {
+        function useWorklet(tag) {
+            proc = new AudioWorkletNode(ctx, "as-tap", {
+                numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]
+            });
+            proc.port.onmessage = function (e) { send(e.data.l, e.data.r); };
+            info("worklet (" + tag + ")");
+            link(cb);
+        }
+
+        function viaBlob(why1) {
             var url;
             try {
                 url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-            } catch (e) { useScriptProcessor("blob"); return; }
+            } catch (e) { useScriptProcessor("blob: " + e.message); return; }
             ctx.audioWorklet.addModule(url).then(function () {
-                proc = new AudioWorkletNode(ctx, "as-tap", {
-                    numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]
-                });
-                proc.port.onmessage = function (e) { send(e.data.l, e.data.r); };
-                info("worklet");
-                link(cb);
+                useWorklet("blob");
             }).catch(function (err) {
-                useScriptProcessor(err && err.message);
+                useScriptProcessor("url: " + why1 + " / blob: " + (err && err.message));
+            });
+        }
+
+        if (ctx.audioWorklet && window.Blob && window.URL && URL.createObjectURL) {
+            ctx.audioWorklet.addModule(location.origin + "/__astap.js").then(function () {
+                useWorklet("url");
+            }).catch(function (err) {
+                viaBlob(err && err.message);
             });
         } else {
             useScriptProcessor("tanpa worklet");
