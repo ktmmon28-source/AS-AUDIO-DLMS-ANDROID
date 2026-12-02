@@ -43,6 +43,23 @@ class YoutubeTap(
     @Volatile private var startedAt = 0L
     @Volatile private var lastInfo = "-"
 
+    // Laju data masuk yang diukur dalam jendela ~10 detik terakhir (1,000 = tepat waktu nyata)
+    private val rateWindow = ArrayDeque<Pair<Long, Long>>()
+
+    @Synchronized
+    private fun windowRate(): Double {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val frames = framesReceived.get()
+        rateWindow.addLast(Pair(now, frames))
+        while (rateWindow.size > 1 && now - rateWindow.first().first > 10000) {
+            rateWindow.removeFirst()
+        }
+        val first = rateWindow.first()
+        val dt = now - first.first
+        if (dt < 3000) return 0.0
+        return (frames - first.second).toDouble() * 1000.0 / dt / streamRate
+    }
+
     fun stats(): String {
         val gap = maxGapMs
         maxGapMs = 0
@@ -50,7 +67,7 @@ class YoutubeTap(
         val elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt
         val audioMs = framesReceived.get() * 1000 / streamRate
         val ratio = if (elapsedMs > 0) audioMs.toDouble() / elapsedMs else 0.0
-        return "t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
+        return "masuk ${String.format("%.3f", windowRate())}x | t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
             String.format("%.3f", ratio) + ") | antrian ${queuedMs} ms | " +
             "laju ${String.format("%.4f", NativeDsp.getPcmRatio())} | stream ${NativeDsp.getPcmStreamState()} buka-ulang ${NativeDsp.getPcmRestarts()} | underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
             "jeda ${gap}/${maxGapAll} ms | jeda>200ms ${gapsOver200.get()} | $lastInfo"
@@ -239,6 +256,7 @@ class YoutubeTap(
                 NativeDsp.setPcmPrebuffer(PREBUFFER_FRAMES)
                 if (NativeDsp.startPcmStream(streamRate)) {
                     dspOn = true
+                    synchronized(this@YoutubeTap) { rateWindow.clear() }
                     chunkCount.set(0); droppedCount.set(0); maxGapMs = 0; maxGapAll = 0; lastChunkAt = 0L
                     gapsOver200.set(0); framesReceived.set(0)
                     startedAt = android.os.SystemClock.elapsedRealtime()
