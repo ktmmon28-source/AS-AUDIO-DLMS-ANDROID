@@ -53,6 +53,7 @@
         initializing = true;
         var AC = window.AudioContext || window.webkitAudioContext;
         try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
+        ctx.onstatechange = function () { info("ctx " + ctx.state); };
         mute = ctx.createGain();
         mute.gain.value = 0;
 
@@ -77,7 +78,7 @@
                     numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]
                 });
                 proc.port.onmessage = function (e) { send(e.data.l, e.data.r); };
-                info("AudioWorklet dipakai");
+                info("worklet");
                 link(cb);
             }).catch(function (err) {
                 useScriptProcessor(err && err.message);
