@@ -290,6 +290,16 @@ private fun previousNativeMp3() {
 
     inner class AndroidBridge {
     @JavascriptInterface
+    fun setOutput(channel: Int, delayMs: Float, gainDb: Float, mute: Boolean, invert: Boolean) {
+        NativeDsp.setOutput(channel, delayMs, gainDb, mute, invert)
+    }
+
+    @JavascriptInterface
+    fun setMonoSum(on: Boolean) {
+        NativeDsp.setMonoSum(on)
+    }
+
+    @JavascriptInterface
     fun setCompressor(
         on: Boolean,
         thresholdDb: Float,
