@@ -406,6 +406,11 @@ fun previousMp3() {
         }
 
         @JavascriptInterface
+        fun ytStats(): String {
+            return yt.stats()
+        }
+
+        @JavascriptInterface
         fun ytHome() {
             runOnUiThread { yt.home() }
         }
