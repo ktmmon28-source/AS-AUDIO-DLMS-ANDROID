@@ -70,7 +70,6 @@ private var nativeMp3CurrentIndex = -1
         try {
             val dspStatus = NativeDsp.getEngineStatus()
             Log.i("AS_AUDIO_DSP", dspStatus)
-            Toast.makeText(this, dspStatus, Toast.LENGTH_LONG).show()
         } catch (e: LinkageError) {
             Log.e("AS_AUDIO_DSP", "Native DSP library error", e)
             Toast.makeText(this, "Native DSP library error", Toast.LENGTH_LONG).show()
@@ -148,25 +147,6 @@ private var nativeMp3CurrentIndex = -1
         registerCaptureReceiver()
 
         webView.loadUrl("file:///android_asset/index.html")
-        AlertDialog.Builder(this)
-    .setTitle("AS AUDIO NATIVE DSP")
-    .setMessage("Jalankan tes suara stereo 440 Hz selama 2 detik?")
-    .setPositiveButton("PUTAR TES") { _, _ ->
-        val started = try {
-            runPcmEngineTest()
-        } catch (e: LinkageError) {
-            Log.e("AS_AUDIO_DSP", "Test tone error", e)
-            false
-        }
-
-        Toast.makeText(
-            this,
-            if (started) "Tes suara dimulai" else "Gagal membuka audio output",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-    .setNegativeButton("NANTI", null)
-    .show()
     }
 private fun runPcmEngineTest(): Boolean {
     NativeDsp.stopTestTone()
