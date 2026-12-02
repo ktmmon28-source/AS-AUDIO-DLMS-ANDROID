@@ -275,7 +275,7 @@ h2 {
     left: 0;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     gap: 2px;
     padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
     background: rgba(5, 13, 21, 0.97);
@@ -523,6 +523,15 @@ h2 {
 .out-buttons button { margin:0; padding:11px 2px; font-size:11px; background:#18364a; border:1px solid #315b74; color:#d9f3ff; }
 .out-buttons button.mute.active { background:#d51f2a; border-color:#ff7b82; color:#fff; }
 .out-buttons button.invert.active { background:#a15e0a; border-color:#ffb347; color:#fff; }
+
+/* ===== YOUTUBE ===== */
+.yt-row { display:flex; gap:8px; margin:8px 0; }
+.yt-row input { flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid #24506b; background:#0a1823; color:#eaf4ff; font-size:14px; }
+.yt-row button { flex:1; margin:0; }
+.yt-row input + button { flex:0 0 auto; }
+.yt-dsp.active { background:#0a7a3a; border-color:#3be28a; color:#fff; }
+#ytHost { width:100%; height:calc(100vh - 330px); min-height:200px; border:1px solid #24506b; border-radius:8px; background:#000; margin-top:8px; }
+#ytMessage { font-size:12px; color:#7fd0ff; min-height:16px; }
 </style>
 
 </head>
@@ -744,6 +753,23 @@ h2 {
     </div>
 </div>
 
+<div id="youtubeScreen" style="display:none;">
+    <div class="section">
+        <div class="section-title">YOUTUBE</div>
+        <div class="yt-row">
+            <input type="text" id="ytLink" placeholder="Tempel link YouTube (opsional)">
+            <button type="button" id="ytGo">PUTAR</button>
+        </div>
+        <div class="yt-row">
+            <button type="button" id="ytDspBtn" class="yt-dsp">DSP: OFF</button>
+            <button type="button" id="ytHomeBtn">BERANDA</button>
+        </div>
+        <div id="ytMessage" role="status"></div>
+        <div id="ytHost"></div>
+        <div class="graph-hint">Cari lagu langsung di kotak YouTube di atas. Tombol DSP: ON mengalirkan suara YouTube lewat EQ, crossover, dynamics, dan output. Tombol back HP kembali ke halaman YouTube sebelumnya.</div>
+    </div>
+</div>
+
 <div id="presetScreen" style="display:none;">
     <div class="section">
         <div class="section-title">PRESET</div>
@@ -869,6 +895,11 @@ h2 {
         <small>OUTPUT</small>
     </button>
 
+    <button class="nav-item" onclick="showMenu('YOUTUBE', this)">
+        <span>▶</span>
+        <small>YOUTUBE</small>
+    </button>
+
     <button class="nav-item" onclick="showMenu('PRESET', this)">
         <span>☷</span>
         <small>PRESET</small>
@@ -894,7 +925,10 @@ function showMenu(menu, button) {
     const dyn = document.getElementById("dynScreen");
 
     const preset = document.getElementById("presetScreen");
+    const yts = document.getElementById("youtubeScreen");
 
+    if (yts) yts.style.display = "none";
+    if (window.ytLeave && menu !== "YOUTUBE") window.ytLeave();
     if (preset) preset.style.display = "none";
     if (dyn) dyn.style.display = "none";
     if (eq) eq.style.display = "none";
@@ -924,6 +958,12 @@ function showMenu(menu, button) {
         if (status) {
             status.textContent = "AS AUDIO DYNAMICS - STEREO READY";
         }
+    } else if (menu === "YOUTUBE") {
+        if (yts) yts.style.display = "block";
+        if (window.ytEnter) window.ytEnter();
+        if (status) {
+            status.textContent = "AS AUDIO YOUTUBE";
+        }
     } else if (menu === "PRESET") {
         if (preset) preset.style.display = "block";
         if (status) {
@@ -943,6 +983,76 @@ function showMenu(menu, button) {
     }
     }
 // ===== END MENU NAVIGATION =====
+
+// ===== YOUTUBE =====
+(function () {
+    const host = document.getElementById("ytHost");
+    const msg = document.getElementById("ytMessage");
+    const dspBtn = document.getElementById("ytDspBtn");
+    let posTimer = null;
+    let dspOn = false;
+    let firstOpen = true;
+
+    function say(t) { msg.textContent = t; }
+
+    function sendRect() {
+        if (!window.Android || !Android.ytShow) return;
+        const r = host.getBoundingClientRect();
+        Android.ytShow(r.left, r.top, r.width, r.height);
+    }
+
+    function paint() {
+        dspBtn.textContent = dspOn ? "DSP: ON" : "DSP: OFF";
+        dspBtn.classList.toggle("active", dspOn);
+    }
+
+    window.onYtDsp = function (on) {
+        dspOn = !!on;
+        paint();
+        if (on) {
+            say("DSP aktif - suara YouTube lewat mesin AS AUDIO");
+            if (window.startNativeMp3StereoMeter) startNativeMp3StereoMeter();
+        }
+    };
+
+    window.ytEnter = function () {
+        if (!window.Android || !Android.ytShow) {
+            say("Fitur ini hanya jalan di aplikasi Android");
+            return;
+        }
+        sendRect();
+        if (posTimer) clearInterval(posTimer);
+        posTimer = setInterval(sendRect, 300);
+        if (firstOpen) {
+            firstOpen = false;
+            Android.ytSetDsp(true);
+        }
+    };
+
+    window.ytLeave = function () {
+        if (posTimer) { clearInterval(posTimer); posTimer = null; }
+        if (window.Android && Android.ytHide) Android.ytHide();
+    };
+
+    dspBtn.addEventListener("click", function () {
+        if (window.Android && Android.ytSetDsp) Android.ytSetDsp(!dspOn);
+    });
+
+    document.getElementById("ytHomeBtn").addEventListener("click", function () {
+        if (window.Android && Android.ytHome) Android.ytHome();
+    });
+
+    document.getElementById("ytGo").addEventListener("click", function () {
+        const v = document.getElementById("ytLink").value;
+        if (!window.Android || !Android.ytLoad) return;
+        if (Android.ytLoad(v)) {
+            say("Memuat video...");
+        } else {
+            say("Link YouTube tidak dikenali");
+        }
+    });
+})();
+// ===== END YOUTUBE =====
 let tracks = [];
 let currentTrack = -1;
 window.onNativeMp3Status = function(message) {
