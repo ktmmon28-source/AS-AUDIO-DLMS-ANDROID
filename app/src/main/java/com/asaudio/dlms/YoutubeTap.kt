@@ -52,7 +52,7 @@ class YoutubeTap(
         val ratio = if (elapsedMs > 0) audioMs.toDouble() / elapsedMs else 0.0
         return "t ${elapsedMs / 1000}s | audio masuk ${audioMs / 1000}s (rasio " +
             String.format("%.3f", ratio) + ") | antrian ${queuedMs} ms | " +
-            "underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
+            "stream ${NativeDsp.getPcmStreamState()} buka-ulang ${NativeDsp.getPcmRestarts()} | underrun ${NativeDsp.getPcmUnderruns()} | dibuang ${droppedCount.get()} | " +
             "jeda ${gap}/${maxGapAll} ms | jeda>200ms ${gapsOver200.get()} | $lastInfo"
     }
 
@@ -69,7 +69,7 @@ class YoutubeTap(
     companion object {
         private const val TAG = "AS_AUDIO_YT"
         private const val HOME = "https://m.youtube.com/"
-        private const val MAX_QUEUED_FRAMES = 52000L // lebih dari ini dibuang agar tidak makin telat
+        private const val MAX_QUEUED_FRAMES = 60000L // lebih dari ini dibuang agar tidak makin telat
         private const val PREBUFFER_FRAMES = 19200 // 400 ms penahan jitter
         private val ALLOWED = listOf("youtube.com", "youtu.be", "google.com", "gstatic.com")
 
