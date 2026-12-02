@@ -355,6 +355,7 @@ public:
 
         mReadFrame.store(0);
         mWriteFrame.store(0);
+        mPrimed = false;
 
         // Mulai langsung dari posisi fader saat ini
         mCurrentGainL = mTargetGainL.load(std::memory_order_relaxed);
@@ -447,6 +448,12 @@ public:
 float rightLevel() const {
     return mRightLevel.load(std::memory_order_relaxed);
 }
+    // Prebuffer (frame). 0 = mati. Dipakai aliran langsung (YouTube) supaya
+    // jitter pengiriman data tidak membuat suara putus-putus.
+    void setPrebuffer(int32_t frames) {
+        mPrebuffer.store(frames < 0 ? 0 : frames, std::memory_order_relaxed);
+    }
+
     void setInputGain(float leftDb, float rightDb, bool muteL, bool muteR) {
         mTargetGainL.store(toLinear(leftDb, muteL), std::memory_order_relaxed);
         mTargetGainR.store(toLinear(rightDb, muteR), std::memory_order_relaxed);
@@ -474,9 +481,19 @@ float rightLevel() const {
                 mWriteFrame.load(std::memory_order_acquire);
 
         const uint64_t available = writeFrame - readFrame;
-        const int32_t framesToRead = static_cast<int32_t>(
-                std::min<uint64_t>(available, numFrames));
-        
+        const int32_t prebuffer = mPrebuffer.load(std::memory_order_relaxed);
+        if (prebuffer > 0) {
+            if (!mPrimed) {
+                if (available >= static_cast<uint64_t>(prebuffer)) mPrimed = true;
+            } else if (available < static_cast<uint64_t>(numFrames)) {
+                mPrimed = false;
+            }
+        } else {
+            mPrimed = true;
+        }
+        const int32_t framesToRead = mPrimed ? static_cast<int32_t>(
+                std::min<uint64_t>(available, numFrames)) : 0;
+
         const float targetL = mTargetGainL.load(std::memory_order_relaxed);
         const float targetR = mTargetGainR.load(std::memory_order_relaxed);
         float leftSum = 0.0f;
@@ -558,6 +575,8 @@ private:
 
     std::array<float, kCapacityFrames * 2> mBuffer{};
 
+    std::atomic<int32_t> mPrebuffer{0};
+    bool mPrimed = true;
     std::atomic<uint64_t> mReadFrame{0};
     std::atomic<uint64_t> mWriteFrame{0};
     std::atomic<float> mLeftLevel{0.0f};
@@ -697,6 +716,15 @@ private:
 };
 
 static PcmEngine gPcmEngine;
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setPcmPrebuffer(
+        JNIEnv*,
+        jobject,
+        jint frames) {
+    gPcmEngine.setPrebuffer(frames);
+}
 
 extern "C"
 JNIEXPORT void JNICALL
