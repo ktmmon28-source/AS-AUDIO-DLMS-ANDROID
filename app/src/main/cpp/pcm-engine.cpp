@@ -356,6 +356,8 @@ public:
         std::thread([this]() { reopenAfterError(); }).detach();
     }
 
+    float ratio() const { return mRatio.load(std::memory_order_relaxed); }
+
     int32_t restarts() const { return mRestarts.load(std::memory_order_relaxed); }
 
     // Status stream Oboe (angka), -1 kalau sedang dikunci
@@ -380,6 +382,9 @@ public:
         mPrimed = false;
         mStarted = false;
         mAdaptive = 0;
+        mPos = 0.0;
+        mAvgInit = false;
+        mRatio.store(1.0f);
         mUnderruns.store(0, std::memory_order_relaxed);
 
         // Mulai langsung dari posisi fader saat ini
@@ -551,8 +556,57 @@ float rightLevel() const {
         } else {
             mPrimed = true;
         }
-        const int32_t framesToRead = mPrimed ? static_cast<int32_t>(
+        int32_t framesToRead = mPrimed ? static_cast<int32_t>(
                 std::min<uint64_t>(available, numFrames)) : 0;
+        uint64_t advance = static_cast<uint64_t>(framesToRead);
+        bool useScratch = false;
+
+        if (prebuffer > 0 && mPrimed && numFrames <= kScratchFrames) {
+            // Interpolasi kubik (Catmull-Rom) dengan rasio yang diatur dari
+            // selisih isi antrian terhadap target.
+            const double target = std::min(prebuffer + mAdaptive, 48000);
+            // Isi antrian dirata-ratakan (~4 dtk) supaya gerigi per-paket tidak
+            // ikut mengubah laju putar (akan terdengar sebagai getaran nada).
+            if (!mAvgInit) {
+                mAvg = static_cast<double>(available);
+                mAvgInit = true;
+            } else {
+                mAvg += (static_cast<double>(available) - mAvg) *
+                        (static_cast<double>(numFrames) / (4.0 * 48000.0));
+            }
+            const double err = mAvg - target;
+            const double ratio = 1.0 + std::max(-0.03, std::min(0.03, err / 240000.0));
+            mRatio.store(static_cast<float>(ratio), std::memory_order_relaxed);
+
+            double pos = mPos;
+            int32_t produced = 0;
+            for (; produced < numFrames; ++produced) {
+                const int64_t base = static_cast<int64_t>(pos);
+                if (static_cast<uint64_t>(base + 2) >= available) break;
+                const float t = static_cast<float>(pos - base);
+                float acc[2];
+                for (int ch = 0; ch < 2; ++ch) {
+                    const float y0 = mBuffer[(((readFrame + kCapacityFrames + base - 1) & kMask) * 2) + ch];
+                    const float y1 = mBuffer[(((readFrame + base) & kMask) * 2) + ch];
+                    const float y2 = mBuffer[(((readFrame + base + 1) & kMask) * 2) + ch];
+                    const float y3 = mBuffer[(((readFrame + base + 2) & kMask) * 2) + ch];
+                    acc[ch] = y1 + 0.5f * t * (y2 - y0 +
+                            t * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 +
+                            t * (3.0f * (y1 - y2) + y3 - y0)));
+                }
+                mScratch[produced * 2] = acc[0];
+                mScratch[produced * 2 + 1] = acc[1];
+                pos += ratio;
+            }
+            const int64_t whole = static_cast<int64_t>(pos);
+            mPos = pos - static_cast<double>(whole);
+            advance = static_cast<uint64_t>(whole);
+            framesToRead = produced;
+            useScratch = true;
+        } else if (!mPrimed) {
+            mPos = 0.0;
+            mAvgInit = false;
+        }
 
         const float targetL = mTargetGainL.load(std::memory_order_relaxed);
         const float targetR = mTargetGainR.load(std::memory_order_relaxed);
@@ -574,8 +628,10 @@ float rightLevel() const {
             mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
 
             // Urutan: input gain -> EQ -> crossover -> dynamics -> pembatas keras
-            float sampleL = mBuffer[index * 2] * mCurrentGainL;
-            float sampleR = mBuffer[index * 2 + 1] * mCurrentGainR;
+            float sampleL = (useScratch ? mScratch[i * 2] : mBuffer[index * 2])
+                    * mCurrentGainL;
+            float sampleR = (useScratch ? mScratch[i * 2 + 1] : mBuffer[index * 2 + 1])
+                    * mCurrentGainR;
 
             // Mono sum (L+R)/2 dengan peralihan halus
             mMonoNow += (mMonoTarget.load(std::memory_order_relaxed) - mMonoNow)
@@ -622,7 +678,7 @@ float rightLevel() const {
         }
 
         mReadFrame.store(
-                readFrame + framesToRead,
+                readFrame + advance,
                 std::memory_order_release
         );
 
@@ -642,6 +698,14 @@ private:
     bool mPrimed = true;
     bool mStarted = false;
     int32_t mAdaptive = 0; // hanya dipakai thread audio
+    // Penyesuaian kecepatan putar halus (aliran langsung): menjaga isi antrian
+    // di sekitar target walau jam sumber sedikit berbeda dari jam output.
+    static constexpr int32_t kScratchFrames = 4096;
+    std::array<float, kScratchFrames * 2> mScratch{};
+    double mPos = 0.0;
+    double mAvg = 0.0;
+    bool mAvgInit = false;
+    std::atomic<float> mRatio{1.0f};
     std::atomic<int32_t> mUnderruns{0};
     std::atomic<uint64_t> mReadFrame{0};
     std::atomic<uint64_t> mWriteFrame{0};
@@ -782,6 +846,14 @@ private:
 };
 
 static PcmEngine gPcmEngine;
+
+extern "C"
+JNIEXPORT jfloat JNICALL
+Java_com_asaudio_dlms_NativeDsp_getPcmRatio(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.ratio();
+}
 
 extern "C"
 JNIEXPORT jint JNICALL
