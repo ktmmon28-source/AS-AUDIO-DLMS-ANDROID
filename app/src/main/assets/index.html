@@ -524,6 +524,14 @@ h2 {
 .out-buttons button.mute.active { background:#d51f2a; border-color:#ff7b82; color:#fff; }
 .out-buttons button.invert.active { background:#a15e0a; border-color:#ffb347; color:#fff; }
 
+/* ===== KONFIRMASI ===== */
+.as-modal-back { position:fixed; inset:0; z-index:5000; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; padding:24px; }
+.as-modal { width:100%; max-width:340px; background:#0f2233; border:1px solid #2d6a8f; border-radius:12px; padding:18px; }
+.as-modal-text { color:#eaf4ff; font-size:15px; line-height:1.4; white-space:pre-line; margin-bottom:16px; }
+.as-modal-row { display:flex; gap:10px; }
+.as-modal-row button { flex:1; margin:0; }
+.as-modal-yes { background:#a15e0a; border-color:#ffb347; color:#fff; }
+
 /* ===== YOUTUBE ===== */
 .yt-row { display:flex; gap:8px; margin:8px 0; }
 .yt-row input { flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid #24506b; background:#0a1823; color:#eaf4ff; font-size:14px; }
@@ -908,6 +916,32 @@ h2 {
 <script>
 const audioPlayer = document.getElementById("audioPlayer");
 const filePicker = document.getElementById("filePicker");
+
+// Konfirmasi non-blocking. window.confirm() membekukan WebView sehingga suara
+// YouTube putus selama popup terbuka.
+function asConfirm(message, onYes) {
+    const back = document.createElement("div");
+    back.className = "as-modal-back";
+    const box = document.createElement("div");
+    box.className = "as-modal";
+    const text = document.createElement("div");
+    text.className = "as-modal-text";
+    text.textContent = message;
+    const row = document.createElement("div");
+    row.className = "as-modal-row";
+    const no = document.createElement("button");
+    no.type = "button"; no.textContent = "BATAL";
+    const yes = document.createElement("button");
+    yes.type = "button"; yes.textContent = "LANJUTKAN";
+    yes.className = "as-modal-yes";
+    function close() { if (back.parentNode) back.parentNode.removeChild(back); }
+    no.onclick = close;
+    yes.onclick = function () { close(); onYes(); };
+    row.appendChild(no); row.appendChild(yes);
+    box.appendChild(text); box.appendChild(row);
+    back.appendChild(box);
+    document.body.appendChild(back);
+}
 // ===== AS AUDIO MENU NAVIGATION =====
 function showMenu(menu, button) {
     document.querySelectorAll(".bottom-nav .nav-item")
@@ -1922,11 +1956,12 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     };
 
     el("eqReset").onclick = () => {
-        if (!window.confirm("Kembalikan semua band EQ ke setelan awal?")) return;
-        eq[0] = makeBands();
-        eq[1] = makeBands();
-        sendAll();
-        refresh();
+        asConfirm("Kembalikan semua band EQ ke setelan awal?", () => {
+            eq[0] = makeBands();
+            eq[1] = makeBands();
+            sendAll();
+            refresh();
+        });
     };
 
     ASStore.register("eq", {
@@ -2065,23 +2100,28 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     el("xoChR").onclick = () => { channel = 1; refresh(); };
 
     el("xoLink").onclick = () => {
-        if (!linked && !window.confirm(
-            "Setelan channel yang sedang diedit akan disalin ke channel lain. Lanjutkan?")) return;
-        linked = !linked;
-        if (linked) {
-            xo[1 - channel] = xo[channel].map(p => Object.assign({}, p));
-            sendAll();
+        const go = () => {
+            linked = !linked;
+            if (linked) {
+                xo[1 - channel] = xo[channel].map(p => Object.assign({}, p));
+                sendAll();
+            }
+            refresh();
+        };
+        if (!linked) {
+            asConfirm("Setelan channel yang sedang diedit akan disalin ke channel lain. Lanjutkan?", go);
+        } else {
+            go();
         }
-        refresh();
     };
 
     el("xoReset").onclick = () => {
-        if (!window.confirm(
-            "Reset crossover? HPF dan LPF akan OFF (suara full range).")) return;
-        xo[0] = makeChannel();
-        xo[1] = makeChannel();
-        sendAll();
-        refresh();
+        asConfirm("Reset crossover? HPF dan LPF akan OFF (suara full range).", () => {
+            xo[0] = makeChannel();
+            xo[1] = makeChannel();
+            sendAll();
+            refresh();
+        });
     };
 
     ASStore.register("xover", {
@@ -2395,12 +2435,12 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     el("compOn").onclick = () => change("comp", "on", !state.comp.on);
     el("limiterOn").onclick = () => change("limiter", "on", !state.limiter.on);
     el("dynReset").onclick = () => {
-        if (!window.confirm(
-            "Reset dynamics? Compressor dan limiter akan OFF.")) return;
-        Object.assign(state, defaults());
-        send("comp");
-        send("limiter");
-        refresh();
+        asConfirm("Reset dynamics? Compressor dan limiter akan OFF.", () => {
+            Object.assign(state, defaults());
+            send("comp");
+            send("limiter");
+            refresh();
+        });
     };
 
     // Meter gain reduction, skala penuh 24 dB
@@ -2506,24 +2546,29 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     };
 
     el("outLink").onclick = () => {
-        if (!linked && JSON.stringify(out[0]) !== JSON.stringify(out[1]) &&
-            !window.confirm("Setelan OUTPUT L akan disalin ke R. Lanjutkan?")) return;
-        linked = !linked;
-        if (linked) {
-            out[1] = Object.assign({}, out[0]);
-            sendAll();
+        const go = () => {
+            linked = !linked;
+            if (linked) {
+                out[1] = Object.assign({}, out[0]);
+                sendAll();
+            }
+            refresh();
+        };
+        if (!linked && JSON.stringify(out[0]) !== JSON.stringify(out[1])) {
+            asConfirm("Setelan OUTPUT L akan disalin ke R. Lanjutkan?", go);
+        } else {
+            go();
         }
-        refresh();
     };
 
     el("outReset").onclick = () => {
-        if (!window.confirm(
-            "Reset OUTPUT? Delay 0, gain 0 dB, tanpa mute, fase normal, mono OFF.")) return;
-        out[0] = makeChannel();
-        out[1] = makeChannel();
-        mono = false;
-        sendAll();
-        refresh();
+        asConfirm("Reset OUTPUT? Delay 0, gain 0 dB, tanpa mute, fase normal, mono OFF.", () => {
+            out[0] = makeChannel();
+            out[1] = makeChannel();
+            mono = false;
+            sendAll();
+            refresh();
+        });
     };
 
     ASStore.register("output", {
@@ -2605,40 +2650,47 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
 
         const presets = list();
         const index = presets.findIndex(p => same(p.name, name));
-        if (index >= 0) {
-            if (!window.confirm('Timpa preset "' + presets[index].name + '"?')) return;
-        } else if (presets.length >= MAX_PRESETS) {
+        if (index < 0 && presets.length >= MAX_PRESETS) {
             return message("Preset sudah penuh (" + MAX_PRESETS + "). Hapus salah satu.");
         }
 
-        const preset = { name: name, data: ASStore.snapshot() };
-        if (index >= 0) presets[index] = preset; else presets.push(preset);
+        const doSave = () => {
+            const preset = { name: name, data: ASStore.snapshot() };
+            if (index >= 0) presets[index] = preset; else presets.push(preset);
 
-        if (!ASStore.write(ASStore.PRESETS, presets)) {
-            return message("Gagal menyimpan preset.");
+            if (!ASStore.write(ASStore.PRESETS, presets)) {
+                return message("Gagal menyimpan preset.");
+            }
+            el("presetName").value = "";
+            message('Preset "' + name + '" tersimpan.');
+            render();
+        };
+        if (index >= 0) {
+            asConfirm('Timpa preset "' + presets[index].name + '"?', doSave);
+        } else {
+            doSave();
         }
-        el("presetName").value = "";
-        message('Preset "' + name + '" tersimpan.');
-        render();
     }
 
     function load(name) {
         const preset = list().find(p => p.name === name);
         if (!preset) return;
-        if (!window.confirm('Panggil preset "' + name + '"?\n' +
-            "Semua setelan sekarang akan diganti dan volume bisa berubah.")) return;
-        ASStore.apply(preset.data);
-        ASStore.flush();
-        message('Preset "' + name + '" aktif.');
+        asConfirm('Panggil preset "' + name + '"?\n' +
+            "Semua setelan sekarang akan diganti dan volume bisa berubah.", () => {
+            ASStore.apply(preset.data);
+            ASStore.flush();
+            message('Preset "' + name + '" aktif.');
+        });
     }
 
     function remove(name) {
-        if (!window.confirm('Hapus preset "' + name + '"?')) return;
-        if (!ASStore.write(ASStore.PRESETS, list().filter(p => p.name !== name))) {
-            return message("Gagal menghapus preset.");
-        }
-        message('Preset "' + name + '" dihapus.');
-        render();
+        asConfirm('Hapus preset "' + name + '"?', () => {
+            if (!ASStore.write(ASStore.PRESETS, list().filter(p => p.name !== name))) {
+                return message("Gagal menghapus preset.");
+            }
+            message('Preset "' + name + '" dihapus.');
+            render();
+        });
     }
 
     el("presetSave").onclick = save;
