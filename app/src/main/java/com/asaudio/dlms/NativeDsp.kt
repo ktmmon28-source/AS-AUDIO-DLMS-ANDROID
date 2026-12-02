@@ -49,6 +49,8 @@ object NativeDsp {
 
     external fun getPcmQueuedFrames(): Long
 
+    external fun setPcmPrebuffer(frames: Int)
+
     external fun stopPcmStream()
     external fun getPcmLeftLevel(): Float
 external fun getPcmRightLevel(): Float
