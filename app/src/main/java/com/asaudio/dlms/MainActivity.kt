@@ -457,6 +457,11 @@ fun previousMp3() {
         }
 
   @JavascriptInterface
+fun getClip(): Boolean {
+    return NativeDsp.getPcmClip()
+}
+
+  @JavascriptInterface
 fun getMp3LeftLevel(): Float {
     return NativeDsp.getPcmLeftLevel()
 }
