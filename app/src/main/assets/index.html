@@ -558,6 +558,32 @@ h2 {
 .yt-dsp.active { background:#0a7a3a; border-color:#3be28a; color:#fff; }
 #ytHost { width:100%; height:calc(100vh - 330px); min-height:200px; border:1px solid #24506b; border-radius:8px; background:#000; margin-top:8px; }
 #ytMessage { font-size:12px; color:#7fd0ff; min-height:16px; }
+
+/* ===== LAYAR PENUH: tanpa bingkai di tepi layar ===== */
+html, body { margin: 0; padding: 0; width: 100%; background: #080d14; }
+body { padding: 0; }
+.panel {
+    max-width: 640px;
+    min-height: 100vh;
+    margin: 0 auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: max(env(safe-area-inset-top, 0px), 14px) 14px 96px;
+}
+.bottom-nav { padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px); }
+
+/* ===== YOUTUBE (ringkas) ===== */
+#youtubeScreen:not([style*="none"]) ~ .status { display:none; }
+#youtubeScreen .yt-bar { display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:8px; }
+#youtubeScreen .yt-bar button { margin:0; padding:12px 4px; font-size:13px; }
+#ytLinkRow { display:none; gap:8px; margin-top:8px; }
+#ytLinkRow.open { display:flex; }
+#ytLinkRow input { flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid #24506b; background:#0a1823; color:#eaf4ff; font-size:14px; }
+#ytLinkRow button { width:auto; margin:0; padding:10px 16px; }
+#ytMessage { margin:8px 2px 6px; font-size:11px; color:#7fb5d4; min-height:14px; overflow-wrap:anywhere; }
+#youtubeScreen #ytHost { margin-top:0; height:300px; }
 </style>
 
 </head>
@@ -763,20 +789,17 @@ h2 {
 </div>
 
 <div id="youtubeScreen" style="display:none;">
-    <div class="section">
-        <div class="section-title">YOUTUBE</div>
-        <div class="yt-row">
-            <input type="text" id="ytLink" placeholder="Tempel link YouTube (opsional)">
-            <button type="button" id="ytGo">PUTAR</button>
-        </div>
-        <div class="yt-row">
-            <button type="button" id="ytDspBtn" class="yt-dsp">DSP: OFF</button>
-            <button type="button" id="ytHomeBtn">BERANDA</button>
-        </div>
-        <div id="ytMessage" role="status"></div>
-        <div id="ytHost"></div>
-        <div class="graph-hint">Cari lagu langsung di kotak YouTube di atas. Tombol DSP: ON mengalirkan suara YouTube lewat EQ, crossover, dynamics, dan output. Tombol back HP kembali ke halaman YouTube sebelumnya.</div>
+    <div class="yt-bar">
+        <button type="button" id="ytDspBtn" class="yt-dsp">DSP: OFF</button>
+        <button type="button" id="ytLinkBtn">LINK</button>
+        <button type="button" id="ytHomeBtn">BERANDA</button>
     </div>
+    <div id="ytLinkRow">
+        <input type="text" id="ytLink" placeholder="Tempel link YouTube">
+        <button type="button" id="ytGo">PUTAR</button>
+    </div>
+    <div id="ytMessage" role="status">Ketuk di sini untuk detail teknis</div>
+    <div id="ytHost"></div>
 </div>
 
 <div id="presetScreen" style="display:none;">
@@ -1030,10 +1053,27 @@ function showMenu(menu, button) {
     let firstOpen = true;
     let statTimer = null;
 
-    function say(t) { msg.textContent = t; }
+    let debug = false;
+    let note = "";
+
+    function say(t) { note = t; if (!debug) msg.textContent = t; }
+
+    msg.addEventListener("click", function () {
+        debug = !debug;
+        msg.textContent = debug ? "memuat statistik..." : note;
+    });
+
+    document.getElementById("ytLinkBtn").addEventListener("click", function () {
+        document.getElementById("ytLinkRow").classList.toggle("open");
+        sendRect();
+    });
 
     function sendRect() {
         if (!window.Android || !Android.ytShow) return;
+        // kotak video mengisi sisa layar di atas menu bawah
+        const nav = document.querySelector(".bottom-nav").offsetHeight;
+        const top = host.getBoundingClientRect().top;
+        host.style.height = Math.max(180, window.innerHeight - top - nav - 6) + "px";
         const r = host.getBoundingClientRect();
         Android.ytShow(r.left, r.top, r.width, r.height);
     }
@@ -1049,7 +1089,7 @@ function showMenu(menu, button) {
         dspOn = !!on;
         paint();
         if (on) {
-            say("DSP aktif - suara YouTube lewat mesin AS AUDIO");
+            say("DSP aktif");
             if (window.startNativeMp3StereoMeter) startNativeMp3StereoMeter();
         }
     };
@@ -1064,11 +1104,12 @@ function showMenu(menu, button) {
         posTimer = setInterval(sendRect, 300);
         if (firstOpen) {
             firstOpen = false;
+            say("Menyalakan DSP...");
             Android.ytSetDsp(true);
         }
         if (statTimer) clearInterval(statTimer);
         statTimer = setInterval(function () {
-            if (dspOn && Android.ytStats) say(Android.ytStats());
+            if (debug && dspOn && Android.ytStats) msg.textContent = Android.ytStats();
         }, 1000);
     };
 
@@ -1090,7 +1131,9 @@ function showMenu(menu, button) {
         const v = document.getElementById("ytLink").value;
         if (!window.Android || !Android.ytLoad) return;
         if (Android.ytLoad(v)) {
-            say("Memuat video...");
+            say(dspOn ? "DSP aktif" : "Memuat video...");
+            document.getElementById("ytLinkRow").classList.remove("open");
+            sendRect();
         } else {
             say("Link YouTube tidak dikenali");
         }
@@ -2836,6 +2879,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     window.homeRefresh();
 })();
 // ===== END HOME =====
+
 // Semua menu sudah siap: pulihkan setelan terakhir
 if (ASStore.start()) {
     const status = document.getElementById("status");
