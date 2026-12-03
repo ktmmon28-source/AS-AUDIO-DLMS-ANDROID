@@ -570,9 +570,43 @@ body { padding: 0; }
     border-radius: 0;
     box-shadow: none;
     background: transparent;
-    padding: max(env(safe-area-inset-top, 0px), 14px) 14px 96px;
+    padding: calc(max(env(safe-area-inset-top, 0px), 6px) + 52px) 14px 96px;
 }
 .bottom-nav { padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px); }
+
+/* ===== BAR ATAS: level, CLIP, MUTE darurat ===== */
+.topbar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 998;
+    display: flex; align-items: center; gap: 10px;
+    padding: max(env(safe-area-inset-top, 0px), 6px) 12px 6px;
+    background: rgba(5, 13, 21, 0.97);
+    border-bottom: 1px solid #1d3a50;
+}
+.topbar.panic { background: #4a0a0a; border-bottom-color: #ff4a4a; }
+.tb-meters { flex: 1; display: grid; gap: 4px; }
+.tb-track { height: 7px; background: #12293a; border-radius: 4px; overflow: hidden; }
+.tb-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2ecf8a, #f5d142 75%, #ff4a4a); }
+.tb-clip { font-size: 11px; font-weight: bold; letter-spacing: 1px; color: #3a5468; padding: 5px 8px; border: 1px solid #24506b; border-radius: 6px; }
+.tb-clip.on { color: #fff; background: #d11a1a; border-color: #ff6a6a; }
+.tb-mute { width: auto; margin: 0; padding: 8px 14px; font-size: 13px; background: #7a1010; border: 1px solid #c33; }
+.tb-mute.on { background: #ff2a2a; color: #fff; border-color: #fff; }
+
+/* ===== LAYAR KERJA: datar, tanpa kartu pembungkus ===== */
+#inputControlScreen > .section, #eqScreen > .section, #dynScreen > .section,
+#outputScreen > .section, #presetScreen > .section {
+    background: none; border: 0; box-shadow: none; padding: 0; margin-top: 16px;
+}
+#inputControlScreen .section-title, #eqScreen .section-title, #dynScreen .section-title,
+#outputScreen .section-title, #presetScreen .section-title {
+    font-size: 12px; margin-bottom: 10px; color: #43caff;
+}
+/* kotak kurva tetap diam saat halaman digulir */
+.graph-sticky {
+    position: sticky; top: calc(max(env(safe-area-inset-top, 0px), 6px) + 46px);
+    z-index: 20; background: #08111b; padding: 6px 0 4px; margin: -6px 0 0;
+}
+.graph-sticky .dsp-graph { height: 210px; }
+.graph-sticky #dynGraph { width: min(100%, 230px); height: auto; margin: 0 auto; aspect-ratio: 1 / 1; }
 
 /* ===== YOUTUBE (ringkas) ===== */
 #youtubeScreen:not([style*="none"]) ~ .status { display:none; }
@@ -589,6 +623,14 @@ body { padding: 0; }
 </head>
 
 <body>
+<div class="topbar" id="topbar">
+    <div class="tb-meters">
+        <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
+        <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
+    </div>
+    <div class="tb-clip" id="tbClip">CLIP</div>
+    <button type="button" class="tb-mute" id="panicMute">MUTE</button>
+</div>
 <div class="panel">
 <div id="homeScreen">
     <div class="home-head">
@@ -724,8 +766,10 @@ body { padding: 0; }
     <div class="section">
         <div class="section-title">PARAMETRIC EQ • 5 BAND</div>
 
-        <canvas id="eqGraph" class="dsp-graph"></canvas>
-        <div class="graph-hint">Geser titik 1–5 : kiri/kanan = frekuensi, atas/bawah = gain</div>
+        <div class="graph-sticky">
+            <canvas id="eqGraph" class="dsp-graph"></canvas>
+            <div class="graph-hint">Geser titik 1–5 : kiri/kanan = frekuensi, atas/bawah = gain</div>
+        </div>
 
         <div class="eq-row eq-channels">
             <button type="button" id="eqChL">EDIT L</button>
@@ -761,8 +805,10 @@ body { padding: 0; }
     <div class="section">
         <div class="section-title">DYNAMICS • STEREO LINK</div>
 
-        <canvas id="dynGraph" class="dsp-graph"></canvas>
-        <div class="graph-hint">Geser T (threshold) kiri/kanan • R (ratio) dan L (limiter) atas/bawah</div>
+        <div class="graph-sticky">
+            <canvas id="dynGraph" class="dsp-graph"></canvas>
+            <div class="graph-hint">Geser T (threshold) kiri/kanan • R (ratio) dan L (limiter) atas/bawah</div>
+        </div>
 
         <div class="dyn-block">
             <div class="dyn-head"><span>COMPRESSOR</span><button type="button" id="compOn">OFF</button></div>
@@ -811,7 +857,7 @@ body { padding: 0; }
         </div>
         <div id="presetMessage" role="status"></div>
         <div id="presetList"></div>
-        <div class="graph-hint">Preset menyimpan setelan INPUT, EQ, DYNAMICS, dan XOVER. Setelan terakhir juga tersimpan otomatis.</div>
+        <div class="graph-hint">Preset menyimpan semua setelan. Setelan terakhir tersimpan otomatis.</div>
     </div>
 </div>
 
@@ -819,8 +865,10 @@ body { padding: 0; }
     <div class="section">
         <div class="section-title">CROSSOVER • STEREO L / R</div>
 
-        <canvas id="xoGraph" class="dsp-graph"></canvas>
-        <div class="graph-hint">Geser titik H (HPF) atau L (LPF) ke kiri/kanan</div>
+        <div class="graph-sticky">
+            <canvas id="xoGraph" class="dsp-graph"></canvas>
+            <div class="graph-hint">Geser titik H (HPF) atau L (LPF) ke kiri/kanan</div>
+        </div>
 
         <div class="eq-row eq-channels">
             <button type="button" id="xoChL">EDIT L</button>
@@ -1418,6 +1466,7 @@ function startNativeMp3StereoMeter() {
             Math.min(100, r * 500) + "%";
 
         setInputMeters(l, r);
+        if (window.topbarLevels) window.topbarLevels(l, r);
 
         if (Android.getCompReduction && Android.getLimiterReduction &&
             window.setDynMeters) {
@@ -2542,11 +2591,16 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     let linked = false;
     const native = name => window.Android && Android[name];
 
+    let panic = false; // MUTE darurat dari bar atas, tidak ikut tersimpan
+
     function send(ch) {
         if (!native("setOutput")) return;
         const p = out[ch];
-        Android.setOutput(ch, p.delay, p.gain, p.mute, p.invert);
+        Android.setOutput(ch, p.delay, p.gain, p.mute || panic, p.invert);
     }
+
+    window.outPanic = on => { panic = !!on; sendAll(); };
+    window.outPanicOn = () => panic;
 
     function sendAll() {
         send(0);
@@ -2752,6 +2806,30 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     window.asPresetLoad = load;
 })();
 // ===== END PRESET UI =====
+
+// ===== BAR ATAS =====
+(() => {
+    const el = id => document.getElementById(id);
+    let clipUntil = 0;
+
+    window.topbarLevels = function (l, r) {
+        el("tbL").style.width = Math.min(100, l * 500) + "%";
+        el("tbR").style.width = Math.min(100, r * 500) + "%";
+        const now = Date.now();
+        if (window.Android && Android.getClip && Android.getClip()) clipUntil = now + 1500;
+        el("tbClip").classList.toggle("on", now < clipUntil);
+    };
+
+    el("panicMute").addEventListener("click", () => {
+        if (!window.outPanic) return;
+        window.outPanic(!window.outPanicOn());
+        const on = window.outPanicOn();
+        el("panicMute").textContent = on ? "SUARA MATI" : "MUTE";
+        el("panicMute").classList.toggle("on", on);
+        el("topbar").classList.toggle("panic", on);
+    });
+})();
+// ===== END BAR ATAS =====
 
 // ===== HOME =====
 (() => {
