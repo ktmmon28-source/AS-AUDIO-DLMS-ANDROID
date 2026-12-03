@@ -356,6 +356,9 @@ public:
         std::thread([this]() { reopenAfterError(); }).detach();
     }
 
+    // true kalau ada sampel yang terpotong sejak dibaca terakhir (lalu dihapus)
+    bool takeClip() { return mClip.exchange(false, std::memory_order_relaxed); }
+
     float ratio() const { return mRatio.load(std::memory_order_relaxed); }
 
     int32_t restarts() const { return mRestarts.load(std::memory_order_relaxed); }
@@ -612,6 +615,7 @@ float rightLevel() const {
         const float targetR = mTargetGainR.load(std::memory_order_relaxed);
         float leftSum = 0.0f;
         float rightSum = 0.0f;
+        bool clipped = false;
 
         mDynamics.prepare();
 
@@ -653,6 +657,7 @@ float rightLevel() const {
             mOutput.process(sampleL, sampleR);
             mDynamics.process(sampleL, sampleR);
 
+            if (std::fabs(sampleL) > 1.0f || std::fabs(sampleR) > 1.0f) clipped = true;
             const float left = std::max(-1.0f, std::min(1.0f, sampleL));
             const float right = std::max(-1.0f, std::min(1.0f, sampleR));
 
@@ -662,6 +667,7 @@ float rightLevel() const {
             rightSum += right * right;
         }
 
+        if (clipped) mClip.store(true, std::memory_order_relaxed);
         mDynamics.publish();
 
         // Meter membaca sinyal akhir (sesudah semua proses)
@@ -691,6 +697,7 @@ private:
 
     std::array<float, kCapacityFrames * 2> mBuffer{};
 
+    std::atomic<bool> mClip{false};
     std::atomic<int32_t> mPrebuffer{0};
     std::atomic<bool> mWanted{false};
     std::atomic<int32_t> mRestarts{0};
@@ -1064,6 +1071,14 @@ Java_com_asaudio_dlms_NativeDsp_getPcmLeftLevel(
         JNIEnv*,
         jobject) {
     return gPcmEngine.leftLevel();
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_asaudio_dlms_NativeDsp_getPcmClip(
+        JNIEnv*,
+        jobject) {
+    return gPcmEngine.takeClip() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C"
