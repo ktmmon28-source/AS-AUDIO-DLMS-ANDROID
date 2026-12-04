@@ -152,4 +152,18 @@
         var v = document.querySelector("video");
         if (v) { try { v.pause(); } catch (e) {} }
     };
+
+    window.__asResume = function () {
+        var v = document.querySelector("video");
+        if (ctx && ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
+        if (v) { try { v.play(); } catch (e) {} }
+    };
+
+    // Layar mati / aplikasi di latar: halaman tidak boleh merasa "tersembunyi",
+    // kalau tidak YouTube bisa menjeda videonya sendiri.
+    try {
+        Object.defineProperty(document, "hidden", { configurable: true, get: function () { return false; } });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: function () { return "visible"; } });
+        document.addEventListener("visibilitychange", function (e) { e.stopImmediatePropagation(); }, true);
+    } catch (e) {}
 })();
