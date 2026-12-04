@@ -7,7 +7,8 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">#080808</item>
         <item name="android:navigationBarColor">#080808</item>
-        <item name="android:windowBackground">#080808</item>
+        <item name="android:windowBackground">#08121C</item>
+        <item name="android:windowSplashScreenBackground">#08121C</item>
     </style>
 
 </resources>
