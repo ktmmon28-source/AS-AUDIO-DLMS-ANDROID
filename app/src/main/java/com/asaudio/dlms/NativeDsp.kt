@@ -57,6 +57,14 @@ object NativeDsp {
     external fun getPcmRatio(): Float
     external fun getPcmStreamState(): Int
 
+    // Generator tes: 1 = pink noise, 2 = sine, 3 = sweep, 4 = klik polaritas
+    external fun genStart(mode: Int, freq: Float, levelDb: Float, channel: Int): Boolean
+    external fun genStop()
+    external fun genState(): Int
+
+    // Analyzer spektrum: 31 pita 1/3 oktaf (20 Hz - 20 kHz), dBFS
+    external fun getSpectrum(): FloatArray
+
     external fun stopPcmStream()
     external fun getPcmLeftLevel(): Float
 external fun getPcmRightLevel(): Float
