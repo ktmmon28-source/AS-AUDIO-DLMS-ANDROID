@@ -166,4 +166,4 @@
         Object.defineProperty(document, "visibilityState", { configurable: true, get: function () { return "visible"; } });
         document.addEventListener("visibilitychange", function (e) { e.stopImmediatePropagation(); }, true);
     } catch (e) {}
-})();
+})(); 
