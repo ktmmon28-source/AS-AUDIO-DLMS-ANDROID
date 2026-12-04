@@ -152,6 +152,16 @@ private var nativeMp3CurrentIndex = -1
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (::yt.isInitialized) yt.setBackground(true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::yt.isInitialized) yt.setBackground(false)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enterFullScreen()
