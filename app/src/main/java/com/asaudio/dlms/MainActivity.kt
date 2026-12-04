@@ -457,6 +457,31 @@ fun previousMp3() {
         }
 
   @JavascriptInterface
+fun genStart(mode: Int, freq: Float, levelDb: Float, channel: Int): Boolean {
+    return NativeDsp.genStart(mode, freq, levelDb, channel)
+}
+
+  @JavascriptInterface
+fun genStop() {
+    NativeDsp.genStop()
+}
+
+  @JavascriptInterface
+fun genState(): Int = NativeDsp.genState()
+
+  // Spektrum dikirim sebagai teks "n,n,n,..." (dBFS x 10, bilangan bulat)
+  @JavascriptInterface
+fun getSpectrum(): String {
+    val v = NativeDsp.getSpectrum()
+    val sb = StringBuilder()
+    for (i in v.indices) {
+        if (i > 0) sb.append(',')
+        sb.append((v[i] * 10f).toInt())
+    }
+    return sb.toString()
+}
+
+  @JavascriptInterface
 fun getClip(): Boolean {
     return NativeDsp.getPcmClip()
 }
