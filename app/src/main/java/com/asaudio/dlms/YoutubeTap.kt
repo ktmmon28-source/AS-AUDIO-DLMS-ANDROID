@@ -1,6 +1,7 @@
 package com.asaudio.dlms
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
 import android.util.Log
@@ -169,7 +170,7 @@ class YoutubeTap(
 
     private fun ensureView(): WebView {
         view?.let { return it }
-        val wv = WebView(activity)
+        val wv = KeepAliveWebView(activity)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -285,6 +286,13 @@ class YoutubeTap(
 
     fun isDspOn(): Boolean = dspOn
 
+    /** Aplikasi pindah ke latar / kembali. Thread UI. */
+    fun setBackground(bg: Boolean) {
+        val wv = view ?: return
+        wv.resumeTimers()
+        wv.evaluateJavascript("window.__asBg && window.__asBg($bg);", null)
+    }
+
     /** Jeda / lanjutkan video dari luar (tombol notifikasi). Thread UI. */
     fun pauseVideo() {
         view?.evaluateJavascript("window.__asPause && window.__asPause();", null)
@@ -326,5 +334,15 @@ class YoutubeTap(
             it.destroy()
         }
         view = null
+    }
+}
+
+/**
+ * WebView yang tidak pernah diberi tahu bahwa jendelanya tersembunyi, supaya
+ * Chromium tidak menjeda media saat aplikasi ditinggal atau layar dikunci.
+ */
+private class KeepAliveWebView(context: Context) : WebView(context) {
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (visibility == View.VISIBLE) super.onWindowVisibilityChanged(View.VISIBLE)
     }
 }
