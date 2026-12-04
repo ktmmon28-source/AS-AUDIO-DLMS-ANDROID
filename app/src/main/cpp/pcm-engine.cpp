@@ -11,6 +11,7 @@
 #include <mutex>
 #include <thread>
 #include <chrono>
+#include <vector>
 
 // ===== PARAMETRIC EQ =====
 static constexpr int kEqBands = 5;
@@ -356,6 +357,94 @@ public:
         std::thread([this]() { reopenAfterError(); }).detach();
     }
 
+    // ===== GENERATOR TES (lewat EQ, crossover, output, dynamics) =====
+    // mode: 1 = pink noise, 2 = sine, 3 = sweep 20 Hz-20 kHz, 4 = klik polaritas
+    // channel: 0 = L, 1 = R, 2 = L+R. levelDb = RMS dBFS (dibatasi -60..-12).
+    bool genStart(int mode, float freq, float levelDb, int channel) {
+        if (mode < 1 || mode > 4) return false;
+        mGenFreq.store(std::max(20.0f, std::min(20000.0f, freq)));
+        mGenLevelDb.store(std::max(-60.0f, std::min(-12.0f, levelDb)));
+        mGenChannel.store(std::max(0, std::min(2, channel)));
+        bool needStart;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            needStart = !mWanted.load();
+        }
+        if (needStart) {
+            if (!start(48000)) return false;
+            std::lock_guard<std::mutex> lock(mMutex);
+            mGenOwns = true;
+        }
+        mGenMode.store(mode);
+        return true;
+    }
+
+    void genStop() {
+        mGenMode.store(0);
+        // beri waktu fade-out (~20 ms) sebelum stream ditutup
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        bool own;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            own = mGenOwns;
+            mGenOwns = false;
+        }
+        if (own) stop();
+    }
+
+    // Dipanggil saat sumber lain (MP3 / YouTube) mengambil alih stream
+    void genForceOff() {
+        mGenMode.store(0);
+        std::lock_guard<std::mutex> lock(mMutex);
+        mGenOwns = false;
+    }
+
+    int genState() const { return mGenMode.load(std::memory_order_relaxed); }
+
+    // ===== ANALYZER SPEKTRUM (RTA) =====
+    // Pita 1/3 oktaf 20 Hz - 20 kHz dari sinyal akhir (mono), dBFS
+    // (sinus skala penuh = 0 dBFS). -120 = tidak ada sinyal.
+    static constexpr int kRtaBands = 31;
+    void spectrum(float* out) {
+        for (int b = 0; b < kRtaBands; ++b) out[b] = -120.0f;
+        if (!mWanted.load(std::memory_order_relaxed)) return;
+        const uint64_t w = mRtaWrite.load(std::memory_order_acquire);
+        if (w < kRtaSize) return;
+
+        std::lock_guard<std::mutex> lock(mRtaMutex);
+        if (mRtaRe.empty()) rtaInit();
+        const float rate = mSampleRate;
+        const uint64_t first = w - kRtaSize;
+        for (int n = 0; n < kRtaSize; ++n) {
+            mRtaRe[n] = mRtaBuf[(first + n) & kRtaMask] * mRtaWin[n];
+            mRtaIm[n] = 0.0f;
+        }
+        fft(mRtaRe.data(), mRtaIm.data(), kRtaSize);
+
+        const int half = kRtaSize / 2;
+        const float binHz = rate / kRtaSize;
+        // (2 / sum jendela)^2, sum Hann = N/2 ; dibagi ENBW 1,5
+        const float norm = (4.0f / (0.25f * kRtaSize * kRtaSize)) / 1.5f;
+        for (int b = 0; b < kRtaBands; ++b) {
+            const float centre = 20.0f * std::pow(2.0f, b / 3.0f) * 1.0f;
+            const float lo = centre / 1.12246f, hi = centre * 1.12246f;
+            const int k0 = std::max(1, static_cast<int>(std::ceil(lo / binHz)));
+            const int k1 = std::min(half - 1, static_cast<int>(std::floor(hi / binHz)));
+            float power = 0.0f;
+            if (k1 >= k0) {
+                for (int k = k0; k <= k1; ++k)
+                    power += mRtaRe[k] * mRtaRe[k] + mRtaIm[k] * mRtaIm[k];
+            } else {
+                // pita lebih sempit dari satu bin: ambil bin terdekat, skala lebar
+                const int k = std::max(1, std::min(half - 1,
+                        static_cast<int>(std::lround(centre / binHz))));
+                power = (mRtaRe[k] * mRtaRe[k] + mRtaIm[k] * mRtaIm[k])
+                        * std::min(1.0f, (hi - lo) / binHz);
+            }
+            out[b] = 10.0f * std::log10(power * norm + 1.0e-12f);
+        }
+    }
+
     // true kalau ada sampel yang terpotong sejak dibaca terakhir (lalu dihapus)
     bool takeClip() { return mClip.exchange(false, std::memory_order_relaxed); }
 
@@ -403,6 +492,10 @@ public:
         mDynamics.reset(mSampleRate);
         mOutput.reset(mSampleRate);
         mMonoNow = mMonoTarget.load();
+        mGenRun = 0;
+        mGenGain = 0.0f;
+        mGenLevelNow = 0.0f;
+        mRtaWrite.store(0, std::memory_order_relaxed);
 
         if (!openStreamLocked()) return false;
         mWanted.store(true);
@@ -523,11 +616,13 @@ float rightLevel() const {
 
     void stop() {
     mWanted.store(false);
+    mGenMode.store(0);
     std::lock_guard<std::mutex> lock(mMutex);
 
     mLeftLevel.store(0.0f, std::memory_order_relaxed);
     mRightLevel.store(0.0f, std::memory_order_relaxed);
 
+    mGenOwns = false;
     closeLocked();
     mDynamics.clearMeters();
     }
@@ -543,72 +638,99 @@ float rightLevel() const {
         const uint64_t writeFrame =
                 mWriteFrame.load(std::memory_order_acquire);
 
-        const uint64_t available = writeFrame - readFrame;
-        const int32_t prebuffer = mPrebuffer.load(std::memory_order_relaxed);
-        if (prebuffer > 0) {
-            // Penahan adaptif: tiap underrun menambah 100 ms (maks. 1 detik),
-            // supaya macet halaman yang lebih lama pun tertahan.
-            const int32_t target = std::min(prebuffer + mAdaptive, 48000);
-            if (!mPrimed) {
-                if (available >= static_cast<uint64_t>(target)) mPrimed = true;
-            } else if (available < static_cast<uint64_t>(numFrames)) {
-                mPrimed = false;
-                mUnderruns.fetch_add(1, std::memory_order_relaxed);
-                mAdaptive = std::min(mAdaptive + 4800, 48000);
-            }
-        } else {
-            mPrimed = true;
+        // Generator tes: menggantikan sumber selama aktif
+        const int genReq = mGenMode.load(std::memory_order_relaxed);
+        if (genReq != 0 && genReq != mGenRun) {
+            mGenRun = genReq;
+            mGenPhase = 0.0;
+            mGenT = 0.0;
+            mGenTick = 0;
         }
-        int32_t framesToRead = mPrimed ? static_cast<int32_t>(
-                std::min<uint64_t>(available, numFrames)) : 0;
-        uint64_t advance = static_cast<uint64_t>(framesToRead);
+        const bool genRun = mGenRun != 0;
+        const float genTargetGain = genReq != 0 ? 1.0f : 0.0f;
+        const float genCoef = 1.0f - std::exp(-1.0f / (0.02f * mSampleRate));
+        const float genLevelTarget = std::pow(10.0f,
+                mGenLevelDb.load(std::memory_order_relaxed) / 20.0f);
+        const int genChannel = mGenChannel.load(std::memory_order_relaxed);
+        const float genFreq = mGenFreq.load(std::memory_order_relaxed);
+
+        int32_t framesToRead = 0;
+        uint64_t advance = 0;
         bool useScratch = false;
 
-        if (prebuffer > 0 && mPrimed && numFrames <= kScratchFrames) {
-            // Interpolasi kubik (Catmull-Rom) dengan rasio yang diatur dari
-            // selisih isi antrian terhadap target.
-            const double target = std::min(prebuffer + mAdaptive, 48000);
-            // Isi antrian dirata-ratakan (~4 dtk) supaya gerigi per-paket tidak
-            // ikut mengubah laju putar (akan terdengar sebagai getaran nada).
-            if (!mAvgInit) {
-                mAvg = static_cast<double>(available);
-                mAvgInit = true;
-            } else {
-                mAvg += (static_cast<double>(available) - mAvg) *
-                        (static_cast<double>(numFrames) / (4.0 * 48000.0));
-            }
-            const double err = mAvg - target;
-            const double ratio = 1.0 + std::max(-0.08, std::min(0.08, err / 240000.0));
-            mRatio.store(static_cast<float>(ratio), std::memory_order_relaxed);
-
-            double pos = mPos;
-            int32_t produced = 0;
-            for (; produced < numFrames; ++produced) {
-                const int64_t base = static_cast<int64_t>(pos);
-                if (static_cast<uint64_t>(base + 2) >= available) break;
-                const float t = static_cast<float>(pos - base);
-                float acc[2];
-                for (int ch = 0; ch < 2; ++ch) {
-                    const float y0 = mBuffer[(((readFrame + kCapacityFrames + base - 1) & kMask) * 2) + ch];
-                    const float y1 = mBuffer[(((readFrame + base) & kMask) * 2) + ch];
-                    const float y2 = mBuffer[(((readFrame + base + 1) & kMask) * 2) + ch];
-                    const float y3 = mBuffer[(((readFrame + base + 2) & kMask) * 2) + ch];
-                    acc[ch] = y1 + 0.5f * t * (y2 - y0 +
-                            t * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 +
-                            t * (3.0f * (y1 - y2) + y3 - y0)));
-                }
-                mScratch[produced * 2] = acc[0];
-                mScratch[produced * 2 + 1] = acc[1];
-                pos += ratio;
-            }
-            const int64_t whole = static_cast<int64_t>(pos);
-            mPos = pos - static_cast<double>(whole);
-            advance = static_cast<uint64_t>(whole);
-            framesToRead = produced;
-            useScratch = true;
-        } else if (!mPrimed) {
+        if (genRun) {
+            framesToRead = numFrames;
+            advance = writeFrame - readFrame; // buang antrian sumber lama
+            mPrimed = false;
             mPos = 0.0;
             mAvgInit = false;
+        } else {
+            const uint64_t available = writeFrame - readFrame;
+            const int32_t prebuffer = mPrebuffer.load(std::memory_order_relaxed);
+            if (prebuffer > 0) {
+                // Penahan adaptif: tiap underrun menambah 100 ms (maks. 1 detik),
+                // supaya macet halaman yang lebih lama pun tertahan.
+                const int32_t target = std::min(prebuffer + mAdaptive, 48000);
+                if (!mPrimed) {
+                    if (available >= static_cast<uint64_t>(target)) mPrimed = true;
+                } else if (available < static_cast<uint64_t>(numFrames)) {
+                    mPrimed = false;
+                    mUnderruns.fetch_add(1, std::memory_order_relaxed);
+                    mAdaptive = std::min(mAdaptive + 4800, 48000);
+                }
+            } else {
+                mPrimed = true;
+            }
+            framesToRead = mPrimed ? static_cast<int32_t>(
+                    std::min<uint64_t>(available, numFrames)) : 0;
+            advance = static_cast<uint64_t>(framesToRead);
+
+            if (prebuffer > 0 && mPrimed && numFrames <= kScratchFrames) {
+                // Interpolasi kubik (Catmull-Rom) dengan rasio yang diatur dari
+                // selisih isi antrian terhadap target.
+                const double target = std::min(prebuffer + mAdaptive, 48000);
+                // Isi antrian dirata-ratakan (~4 dtk) supaya gerigi per-paket tidak
+                // ikut mengubah laju putar (akan terdengar sebagai getaran nada).
+                if (!mAvgInit) {
+                    mAvg = static_cast<double>(available);
+                    mAvgInit = true;
+                } else {
+                    mAvg += (static_cast<double>(available) - mAvg) *
+                            (static_cast<double>(numFrames) / (4.0 * 48000.0));
+                }
+                const double err = mAvg - target;
+                const double ratio = 1.0 + std::max(-0.08, std::min(0.08, err / 240000.0));
+                mRatio.store(static_cast<float>(ratio), std::memory_order_relaxed);
+
+                double pos = mPos;
+                int32_t produced = 0;
+                for (; produced < numFrames; ++produced) {
+                    const int64_t base = static_cast<int64_t>(pos);
+                    if (static_cast<uint64_t>(base + 2) >= available) break;
+                    const float t = static_cast<float>(pos - base);
+                    float acc[2];
+                    for (int ch = 0; ch < 2; ++ch) {
+                        const float y0 = mBuffer[(((readFrame + kCapacityFrames + base - 1) & kMask) * 2) + ch];
+                        const float y1 = mBuffer[(((readFrame + base) & kMask) * 2) + ch];
+                        const float y2 = mBuffer[(((readFrame + base + 1) & kMask) * 2) + ch];
+                        const float y3 = mBuffer[(((readFrame + base + 2) & kMask) * 2) + ch];
+                        acc[ch] = y1 + 0.5f * t * (y2 - y0 +
+                                t * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 +
+                                t * (3.0f * (y1 - y2) + y3 - y0)));
+                    }
+                    mScratch[produced * 2] = acc[0];
+                    mScratch[produced * 2 + 1] = acc[1];
+                    pos += ratio;
+                }
+                const int64_t whole = static_cast<int64_t>(pos);
+                mPos = pos - static_cast<double>(whole);
+                advance = static_cast<uint64_t>(whole);
+                framesToRead = produced;
+                useScratch = true;
+            } else if (!mPrimed) {
+                mPos = 0.0;
+                mAvgInit = false;
+            }
         }
 
         const float targetL = mTargetGainL.load(std::memory_order_relaxed);
@@ -618,6 +740,7 @@ float rightLevel() const {
         bool clipped = false;
 
         mDynamics.prepare();
+        const uint64_t rtaW = mRtaWrite.load(std::memory_order_relaxed);
 
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
@@ -632,15 +755,24 @@ float rightLevel() const {
             mCurrentGainR += (targetR - mCurrentGainR) * mSmoothing;
 
             // Urutan: input gain -> EQ -> crossover -> dynamics -> pembatas keras
-            float sampleL = (useScratch ? mScratch[i * 2] : mBuffer[index * 2])
-                    * mCurrentGainL;
-            float sampleR = (useScratch ? mScratch[i * 2 + 1] : mBuffer[index * 2 + 1])
-                    * mCurrentGainR;
+            float sampleL, sampleR;
+            if (genRun) {
+                mGenGain += (genTargetGain - mGenGain) * genCoef;
+                mGenLevelNow += (genLevelTarget - mGenLevelNow) * genCoef;
+                const float g = genSample(genFreq) * mGenGain * mGenLevelNow;
+                sampleL = (genChannel == 1) ? 0.0f : g;
+                sampleR = (genChannel == 0) ? 0.0f : g;
+            } else {
+                sampleL = (useScratch ? mScratch[i * 2] : mBuffer[index * 2])
+                        * mCurrentGainL;
+                sampleR = (useScratch ? mScratch[i * 2 + 1] : mBuffer[index * 2 + 1])
+                        * mCurrentGainR;
+            }
 
             // Mono sum (L+R)/2 dengan peralihan halus
             mMonoNow += (mMonoTarget.load(std::memory_order_relaxed) - mMonoNow)
                     * mSmoothing;
-            if (mMonoNow > 0.0f) {
+            if (!genRun && mMonoNow > 0.0f) {
                 const float mono = 0.5f * (sampleL + sampleR);
                 sampleL += (mono - sampleL) * mMonoNow;
                 sampleR += (mono - sampleR) * mMonoNow;
@@ -663,6 +795,7 @@ float rightLevel() const {
 
             output[i * 2] = left;
             output[i * 2 + 1] = right;
+            mRtaBuf[(rtaW + i) & kRtaMask] = 0.5f * (left + right);
             leftSum += left * left;
             rightSum += right * right;
         }
@@ -681,6 +814,14 @@ float rightLevel() const {
         for (int32_t i = framesToRead; i < numFrames; ++i) {
             output[i * 2] = 0.0f;
             output[i * 2 + 1] = 0.0f;
+            mRtaBuf[(rtaW + i) & kRtaMask] = 0.0f;
+        }
+        mRtaWrite.store(rtaW + numFrames, std::memory_order_release);
+
+        // Generator selesai fade-out: kembali ke sumber normal
+        if (genRun && genReq == 0 && mGenGain < 1.0e-4f) {
+            mGenRun = 0;
+            mGenGain = 0.0f;
         }
 
         mReadFrame.store(
@@ -725,6 +866,120 @@ private:
     float mSmoothing = 1.0f;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::mutex mMutex;
+
+    // --- generator tes ---
+    std::atomic<int> mGenMode{0};
+    std::atomic<float> mGenFreq{1000.0f};
+    std::atomic<float> mGenLevelDb{-30.0f};
+    std::atomic<int> mGenChannel{2};
+    bool mGenOwns = false;          // dijaga mMutex
+    int mGenRun = 0;                // hanya thread audio
+    float mGenGain = 0.0f, mGenLevelNow = 0.0f;
+    double mGenPhase = 0.0, mGenT = 0.0;
+    int32_t mGenTick = 0;
+    uint32_t mRng = 22222u;
+    float mPink[7] = {0, 0, 0, 0, 0, 0, 0};
+
+    static constexpr float kPinkScale = 0.567f; // dikalibrasi: RMS = 1
+
+    float white() {
+        mRng ^= mRng << 13; mRng ^= mRng >> 17; mRng ^= mRng << 5;
+        return static_cast<float>(static_cast<int32_t>(mRng)) / 2147483648.0f;
+    }
+
+    // Keluaran dinormalisasi: RMS 1 (noise) / sinus amplitudo sqrt(2) (RMS 1)
+    float genSample(float freq) {
+        const float sr = mSampleRate;
+        switch (mGenRun) {
+        case 1: {
+            const float w = white();
+            mPink[0] = 0.99886f * mPink[0] + w * 0.0555179f;
+            mPink[1] = 0.99332f * mPink[1] + w * 0.0750759f;
+            mPink[2] = 0.96900f * mPink[2] + w * 0.1538520f;
+            mPink[3] = 0.86650f * mPink[3] + w * 0.3104856f;
+            mPink[4] = 0.55000f * mPink[4] + w * 0.5329522f;
+            mPink[5] = -0.7616f * mPink[5] - w * 0.0168980f;
+            const float pink = mPink[0] + mPink[1] + mPink[2] + mPink[3] +
+                    mPink[4] + mPink[5] + mPink[6] + w * 0.5362f;
+            mPink[6] = w * 0.115926f;
+            const float v = pink * kPinkScale;
+            return std::max(-3.0f, std::min(3.0f, v)); // puncak maks. 3x RMS
+        }
+        case 2: {
+            mGenPhase += 2.0 * 3.14159265358979 * freq / sr;
+            if (mGenPhase > 6.28318530717959) mGenPhase -= 6.28318530717959;
+            return 1.41421356f * static_cast<float>(std::sin(mGenPhase));
+        }
+        case 3: {
+            // sapuan logaritmik 20 Hz -> 20 kHz dalam 15 detik, lalu ulang
+            const double period = 15.0;
+            mGenT += 1.0 / sr;
+            if (mGenT >= period) mGenT -= period;
+            const double f = 20.0 * std::pow(1000.0, mGenT / period);
+            mGenPhase += 2.0 * 3.14159265358979 * f / sr;
+            if (mGenPhase > 6.28318530717959) mGenPhase -= 6.28318530717959;
+            return 1.41421356f * static_cast<float>(std::sin(mGenPhase));
+        }
+        case 4: {
+            // satu denyut positif (setengah sinus 5 ms) tiap 1 detik
+            const int32_t pulse = static_cast<int32_t>(0.005f * sr);
+            const int32_t period = static_cast<int32_t>(sr);
+            const int32_t n = mGenTick;
+            mGenTick = (mGenTick + 1) % period;
+            if (n >= pulse) return 0.0f;
+            return 1.41421356f * static_cast<float>(
+                    std::sin(3.14159265358979 * n / pulse));
+        }
+        default: return 0.0f;
+        }
+    }
+
+    // --- RTA ---
+    static constexpr int kRtaSize = 16384;
+    static constexpr uint64_t kRtaRing = 32768;
+    static constexpr uint64_t kRtaMask = kRtaRing - 1;
+    std::array<float, kRtaRing> mRtaBuf{};
+    std::atomic<uint64_t> mRtaWrite{0};
+    std::mutex mRtaMutex;
+    std::vector<float> mRtaRe, mRtaIm, mRtaWin, mRtaCos, mRtaSin;
+
+    void rtaInit() {
+        mRtaRe.assign(kRtaSize, 0.0f);
+        mRtaIm.assign(kRtaSize, 0.0f);
+        mRtaWin.resize(kRtaSize);
+        mRtaCos.resize(kRtaSize / 2);
+        mRtaSin.resize(kRtaSize / 2);
+        for (int n = 0; n < kRtaSize; ++n)
+            mRtaWin[n] = 0.5f - 0.5f * static_cast<float>(
+                    std::cos(2.0 * 3.14159265358979 * n / kRtaSize));
+        for (int k = 0; k < kRtaSize / 2; ++k) {
+            mRtaCos[k] = static_cast<float>(std::cos(2.0 * 3.14159265358979 * k / kRtaSize));
+            mRtaSin[k] = static_cast<float>(-std::sin(2.0 * 3.14159265358979 * k / kRtaSize));
+        }
+    }
+
+    // FFT radix-2 di tempat (n = kRtaSize)
+    void fft(float* re, float* im, int n) {
+        for (int i = 1, j = 0; i < n; ++i) {
+            int bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); }
+        }
+        for (int len = 2; len <= n; len <<= 1) {
+            const int step = n / len;
+            for (int i = 0; i < n; i += len) {
+                for (int k = 0; k < len / 2; ++k) {
+                    const float wr = mRtaCos[k * step], wi = mRtaSin[k * step];
+                    const int a = i + k, b = i + k + len / 2;
+                    const float tr = re[b] * wr - im[b] * wi;
+                    const float ti = re[b] * wi + im[b] * wr;
+                    re[b] = re[a] - tr; im[b] = im[a] - ti;
+                    re[a] += tr;        im[a] += ti;
+                }
+            }
+        }
+    }
 
     std::array<std::array<EqTarget, kEqBands>, 2> mEqTarget;
     std::array<std::array<PeakingFilter, kEqBands>, 2> mEq;
@@ -1013,6 +1268,7 @@ Java_com_asaudio_dlms_NativeDsp_startPcmStream(
         JNIEnv*,
         jobject,
         jint sampleRate) {
+    gPcmEngine.genForceOff();
     return gPcmEngine.start(sampleRate) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -1087,4 +1343,34 @@ Java_com_asaudio_dlms_NativeDsp_getPcmRightLevel(
         JNIEnv*,
         jobject) {
     return gPcmEngine.rightLevel();
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_asaudio_dlms_NativeDsp_genStart(
+        JNIEnv*, jobject, jint mode, jfloat freq, jfloat levelDb, jint channel) {
+    return gPcmEngine.genStart(mode, freq, levelDb, channel) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_genStop(JNIEnv*, jobject) {
+    gPcmEngine.genStop();
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_asaudio_dlms_NativeDsp_genState(JNIEnv*, jobject) {
+    return gPcmEngine.genState();
+}
+
+extern "C"
+JNIEXPORT jfloatArray JNICALL
+Java_com_asaudio_dlms_NativeDsp_getSpectrum(JNIEnv* env, jobject) {
+    float values[PcmEngine::kRtaBands];
+    gPcmEngine.spectrum(values);
+    jfloatArray result = env->NewFloatArray(PcmEngine::kRtaBands);
+    if (result != nullptr)
+        env->SetFloatArrayRegion(result, 0, PcmEngine::kRtaBands, values);
+    return result;
 }
