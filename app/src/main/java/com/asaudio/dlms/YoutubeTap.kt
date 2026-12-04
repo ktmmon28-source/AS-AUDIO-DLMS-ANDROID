@@ -285,6 +285,15 @@ class YoutubeTap(
 
     fun isDspOn(): Boolean = dspOn
 
+    /** Jeda / lanjutkan video dari luar (tombol notifikasi). Thread UI. */
+    fun pauseVideo() {
+        view?.evaluateJavascript("window.__asPause && window.__asPause();", null)
+    }
+
+    fun resumeVideo() {
+        view?.evaluateJavascript("window.__asResume && window.__asResume();", null)
+    }
+
     /** Dipanggil saat pemutar MP3 mulai: lepas mesin dan jeda video. */
     fun yieldToMp3() {
         if (!dspOn) return
