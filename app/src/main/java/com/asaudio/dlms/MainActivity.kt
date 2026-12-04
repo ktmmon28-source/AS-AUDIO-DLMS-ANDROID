@@ -35,6 +35,63 @@ private var nativeMp3Uris = mutableListOf<Uri>()
 private var nativeMp3CurrentIndex = -1
     private lateinit var projectionManager: MediaProjectionManager
     private var receiverRegistered = false
+    private var controlReceiverRegistered = false
+    private var notifAsked = false
+    private var playLabel = "Audio"
+    @Volatile private var playPaused = false
+
+    // Tombol notifikasi (Jeda/Lanjut, Stop) datang lewat siaran dari PlaybackService
+    private val controlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.getStringExtra(PlaybackService.EXTRA_CMD)) {
+                "toggle" -> runOnUiThread { togglePlayback() }
+                "stop" -> runOnUiThread { stopAllPlayback() }
+            }
+        }
+    }
+
+    // Minta izin notifikasi sekali (Android 13+), lalu hidupkan layanan latar
+    private fun startPlaybackService(label: String) {
+        runOnUiThread {
+            playLabel = label
+            playPaused = false
+            if (Build.VERSION.SDK_INT >= 33 && !notifAsked &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifAsked = true
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIF_PERMISSION
+                )
+            }
+            PlaybackService.start(this, label, false)
+        }
+    }
+
+    private fun togglePlayback() {
+        if (NativeDsp.genState() != 0) {
+            // generator tes: "jeda" = berhenti
+            Thread({ NativeDsp.genStop() }, "ASAudio-GenStop").start()
+            webView.evaluateJavascript("window.tesEnter && window.tesEnter();", null)
+            return
+        }
+        val next = !playPaused
+        if (yt.isDspOn()) {
+            if (next) yt.pauseVideo() else yt.resumeVideo()
+        } else {
+            if (next) pauseNativeMp3() else resumeNativeMp3()
+        }
+        playPaused = next
+    }
+
+    private fun stopAllPlayback() {
+        nativeMp3Player.stop()
+        if (yt.isDspOn()) yt.setDsp(false)
+        Thread({ NativeDsp.genStop() }, "ASAudio-GenStop").start()
+        playPaused = false
+        webView.evaluateJavascript("window.tesEnter && window.tesEnter();", null)
+    }
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -42,6 +99,7 @@ private var nativeMp3CurrentIndex = -1
         private const val REQUEST_CAPTURE_PERMISSION = 1001
         private const val REQUEST_AUDIO_PERMISSION = 1002
         private const val REQUEST_FILE_PICKER = 1003
+        private const val REQUEST_NOTIF_PERMISSION = 1004
     }
 
     private val captureStatusReceiver = object : BroadcastReceiver() {
@@ -175,11 +233,13 @@ private var nativeMp3CurrentIndex = -1
             FrameLayout.LayoutParams.MATCH_PARENT))
         yt = YoutubeTap(this, root) { on ->
             webView.evaluateJavascript("window.onYtDsp && window.onYtDsp($on);", null)
+            if (on) startPlaybackService("YouTube")
         }
         setContentView(root)
         enterFullScreen()
 
         registerCaptureReceiver()
+        registerControlReceiver()
 
         webView.loadUrl("file:///android_asset/index.html")
     }
@@ -255,6 +315,7 @@ private fun playNativeMp3(index: Int) {
 
     nativeMp3CurrentIndex = index
     yt.yieldToMp3()
+    startPlaybackService("MP3")
 
     val uri = nativeMp3Uris[index]
 
@@ -294,6 +355,17 @@ private fun previousNativeMp3() {
 
     playNativeMp3(previousIndex)
 }
+    private fun registerControlReceiver() {
+        val filter = IntentFilter(PlaybackService.ACTION_CONTROL)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(controlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(controlReceiver, filter)
+        }
+        controlReceiverRegistered = true
+    }
+
     private fun registerCaptureReceiver() {
         val filter = IntentFilter(
             AudioCaptureService.ACTION_CAPTURE_STATUS
@@ -458,7 +530,10 @@ fun previousMp3() {
 
   @JavascriptInterface
 fun genStart(mode: Int, freq: Float, levelDb: Float, channel: Int): Boolean {
-    return NativeDsp.genStart(mode, freq, levelDb, channel)
+    val wasOff = NativeDsp.genState() == 0
+    val ok = NativeDsp.genStart(mode, freq, levelDb, channel)
+    if (ok && wasOff) startPlaybackService("Generator tes")
+    return ok
 }
 
   @JavascriptInterface
@@ -621,6 +696,10 @@ return
         unregisterReceiver(captureStatusReceiver)
         receiverRegistered = false
     }
+    if (controlReceiverRegistered) {
+        unregisterReceiver(controlReceiver)
+        controlReceiverRegistered = false
+    }
 
     super.onDestroy()
     }
@@ -635,4 +714,4 @@ return
             super.onBackPressed()
         }
     }
-} 
+}
