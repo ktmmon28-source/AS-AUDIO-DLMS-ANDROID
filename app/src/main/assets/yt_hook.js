@@ -108,8 +108,32 @@
         if (dsp) src.connect(proc); else src.connect(ctx.destination);
     }
 
+    // Latar belakang: kalau video terjeda sendiri (bukan lewat tombol Jeda),
+    // lanjutkan lagi.
+    var bg = false, wasPlaying = false, userPaused = false;
+
+    function onVideoPause() {
+        var v = tapped;
+        info("video pause (latar=" + bg + ")");
+        if (bg && wasPlaying && !userPaused && v && !v.ended) {
+            setTimeout(function () {
+                if (bg && !userPaused && v.paused && !v.ended) {
+                    try { v.play(); info("video dilanjutkan otomatis"); } catch (e) {}
+                }
+            }, 250);
+        }
+    }
+
+    window.__asBg = function (on) {
+        bg = !!on;
+        var v = tapped || document.querySelector("video");
+        if (bg && v) wasPlaying = !v.paused;
+        if (ctx && ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
+    };
+
     function tap(v) {
         tapped = v;
+        try { v.addEventListener("pause", onVideoPause); } catch (e) {}
         init(function () {
             try {
                 src = ctx.createMediaElementSource(v);
@@ -149,11 +173,13 @@
     };
 
     window.__asPause = function () {
+        userPaused = true;
         var v = document.querySelector("video");
         if (v) { try { v.pause(); } catch (e) {} }
     };
 
     window.__asResume = function () {
+        userPaused = false;
         var v = document.querySelector("video");
         if (ctx && ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
         if (v) { try { v.play(); } catch (e) {} }
@@ -166,4 +192,4 @@
         Object.defineProperty(document, "visibilityState", { configurable: true, get: function () { return "visible"; } });
         document.addEventListener("visibilitychange", function (e) { e.stopImmediatePropagation(); }, true);
     } catch (e) {}
-})(); 
+})();
