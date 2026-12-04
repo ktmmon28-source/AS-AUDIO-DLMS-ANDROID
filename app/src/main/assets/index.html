@@ -595,6 +595,9 @@ body { padding: 0; }
 .tb-clip.on { color: #fff; background: #d11a1a; border-color: #ff6a6a; }
 .tb-mute { width: auto; margin: 0; padding: 8px 14px; font-size: 13px; background: #7a1010; border: 1px solid #c33; }
 .tb-mute.on { background: #ff2a2a; color: #fff; border-color: #fff; }
+.tb-ab { width: auto; margin: 0; padding: 8px 12px; min-width: 40px; font-size: 14px; font-weight: bold; background: #0f3a52; border: 1px solid #43caff; color: #43caff; }
+.tb-ab.b { background: #4a3208; border-color: #ffb347; color: #ffb347; }
+.ab-reset { width: 100%; margin: 8px 0 0; padding: 12px; font-size: 12px; background: #18364a; border: 1px solid #315b74; color: #d9f3ff; }
 
 /* ===== LAYAR KERJA: datar, tanpa kartu pembungkus ===== */
 #inputControlScreen > .section, #eqScreen > .section, #dynScreen > .section,
@@ -655,6 +658,7 @@ body { padding: 0; }
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
     </div>
     <div class="tb-clip" id="tbClip">CLIP</div>
+    <button type="button" class="tb-ab" id="abBtn" title="Bandingkan setelan A dan B">A</button>
     <button type="button" class="tb-mute" id="panicMute">MUTE</button>
 </div>
 <div class="panel">
@@ -924,6 +928,10 @@ body { padding: 0; }
         <div id="presetMessage" role="status"></div>
         <div id="presetList"></div>
         <div class="graph-hint">Preset menyimpan semua setelan. Setelan terakhir tersimpan otomatis.</div>
+
+        <div class="section-title" style="margin-top:26px">PERBANDINGAN A/B</div>
+        <div class="graph-hint" style="text-align:left">Tombol <b>A</b> di bar atas bertukar antara dua setelan. Pertama kali ditekan, B = salinan A. Ubah B, lalu tekan lagi untuk membandingkan dengan A. Samakan volume dulu supaya perbandingannya adil.</div>
+        <button type="button" class="ab-reset" id="abReset">HAPUS A/B (pakai setelan sekarang saja)</button>
     </div>
 </div>
 
@@ -3119,12 +3127,68 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
 })();
 // ===== END BAR ATAS =====
 
+// ===== PERBANDINGAN A/B =====
+(() => {
+    const KEY = "asaudio.ab.v1";
+    const btn = document.getElementById("abBtn");
+    if (!btn) return;
+    let ab = { active: "A", A: null, B: null };
+    try {
+        const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+        if (saved && (saved.active === "A" || saved.active === "B"))
+            ab = { active: saved.active, A: saved.A || null, B: saved.B || null };
+    } catch (e) {}
+
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ab)); } catch (e) {} };
+    const paint = () => {
+        btn.textContent = ab.active;
+        btn.classList.toggle("b", ab.active === "B");
+    };
+    const say = text => {
+        const status = document.getElementById("status");
+        if (status) status.textContent = text;
+    };
+
+    function toggle() {
+        // simpan setelan hidup ke slot aktif, lalu pindah ke slot lawannya
+        const live = ASStore.snapshot();
+        ab[ab.active] = live;
+        const next = ab.active === "A" ? "B" : "A";
+        const firstTime = !ab[next];
+        if (firstTime) ab[next] = JSON.parse(JSON.stringify(live)); // B awalnya = salinan A
+        ab.active = next;
+        ASStore.apply(ab[next]);
+        ASStore.flush();
+        save();
+        paint();
+        say(firstTime ? "SETELAN " + next + " = SALINAN. UBAH LALU TEKAN LAGI UNTUK BANDING"
+                      : "SETELAN " + next + " AKTIF");
+        if (window.homeRefresh) window.homeRefresh();
+    }
+
+    btn.addEventListener("click", toggle);
+
+    const reset = document.getElementById("abReset");
+    if (reset) reset.addEventListener("click", () => {
+        asConfirm("Hapus perbandingan A/B? Setelan yang sedang aktif tetap dipakai.", () => {
+            ab = { active: "A", A: null, B: null };
+            save();
+            paint();
+            say("PERBANDINGAN A/B DIHAPUS");
+        });
+    });
+    paint();
+    window.asAbState = () => ab.active;
+})();
+// ===== END PERBANDINGAN A/B =====
+
+
 // ===== HOME =====
 (() => {
     const el = id => document.getElementById(id);
     const goMenu = name => {
         const btn = [...document.querySelectorAll(".bottom-nav .nav-item")]
-            .find(b => b.querySelector("small").textContent === name);
+            .find(b => (b.getAttribute("onclick") || "").indexOf("'" + name + "'") >= 0);
         if (btn) showMenu(name, btn);
     };
     let chipsKey = "";
