@@ -637,9 +637,37 @@ body { padding: 0; }
 #testScreen .tes-go.on { background: #0a9460; border-color: #42f0a8; }
 #tesStatus { margin-top: 10px; font-size: 12px; color: #7fd0ff; min-height: 16px; }
 
+
+/* ===== SPLASH (maskot + animasi memuat) ===== */
+#asSplash { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at 50% 38%, #12324a 0%, #08121c 62%); transition: opacity .45s ease, visibility .45s; }
+#asSplash.out { opacity: 0; visibility: hidden; }
+#asSplash svg { width: min(52vw, 220px); height: auto; overflow: visible; }
+#asSplash .sp-title { color: #e8f6ff; font-size: 20px; font-weight: bold; letter-spacing: 3px; text-align: center; }
+#asSplash .sp-sub { color: #6fb7d9; font-size: 11px; letter-spacing: 2px; margin-top: -10px; }
+#asSplash .sp-load { width: min(56vw, 230px); height: 6px; background: #12324a; border-radius: 3px; overflow: hidden; }
+#asSplash .sp-load i { display: block; height: 100%; width: 40%; border-radius: 3px; background: linear-gradient(90deg, #43caff, #9be4ff); animation: spSlide 1.1s ease-in-out infinite; }
+#asSplash .sp-msg { color: #8fb3c9; font-size: 12px; min-height: 16px; }
+#asSplash .sp-bob { animation: spBob 1.2s ease-in-out infinite; }
+#asSplash .sp-bar { transform-box: fill-box; transform-origin: 50% 100%; animation: spBar .9s ease-in-out infinite; }
+#asSplash .sp-bar:nth-child(2) { animation-delay: -.15s; }
+#asSplash .sp-bar:nth-child(3) { animation-delay: -.3s; }
+#asSplash .sp-bar:nth-child(4) { animation-delay: -.45s; }
+#asSplash .sp-bar:nth-child(5) { animation-delay: -.6s; }
+#asSplash .sp-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: spBlink 3s infinite; }
+#asSplash .sp-cone { transform-box: fill-box; transform-origin: 50% 50%; animation: spCone .6s ease-in-out infinite; }
+#asSplash .sp-ring { transform-box: fill-box; transform-origin: 50% 50%; animation: spRing 1.8s ease-out infinite; opacity: 0; }
+#asSplash .sp-ring.r2 { animation-delay: .9s; }
+@keyframes spSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+@keyframes spBob { 50% { transform: translateY(-7px); } }
+@keyframes spBar { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1.25); } }
+@keyframes spBlink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes spCone { 50% { transform: scale(1.14); } }
+@keyframes spRing { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #asSplash * { animation-duration: 3s !important; } }
+
 /* ===== YOUTUBE (ringkas) ===== */
 #youtubeScreen:not([style*="none"]) ~ .status { display:none; }
-#youtubeScreen .yt-bar { display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:8px; }
+#youtubeScreen .yt-bar { display:grid; grid-template-columns:1.4fr 1fr 1fr 1.1fr; gap:6px; }
 #youtubeScreen .yt-bar button { margin:0; padding:12px 4px; font-size:13px; }
 #ytLinkRow { display:none; gap:8px; margin-top:8px; }
 #ytLinkRow.open { display:flex; }
@@ -652,6 +680,79 @@ body { padding: 0; }
 </head>
 
 <body>
+<div id="asSplash" aria-hidden="true">
+    <svg viewBox="0 0 200 230" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="100" cy="218" rx="52" ry="7" fill="#000" opacity=".35"/>
+        <circle class="sp-ring" cx="100" cy="150" r="34" fill="none" stroke="#43caff" stroke-width="3"/>
+        <circle class="sp-ring r2" cx="100" cy="150" r="34" fill="none" stroke="#43caff" stroke-width="3"/>
+        <g class="sp-bob">
+            <g>
+                <rect class="sp-bar" x="58" y="24" width="14" height="30" rx="7" fill="#43caff"/>
+                <rect class="sp-bar" x="78" y="12" width="14" height="42" rx="7" fill="#43caff"/>
+                <rect class="sp-bar" x="98" y="2" width="14" height="52" rx="7" fill="#ff3b3b"/>
+                <rect class="sp-bar" x="118" y="14" width="14" height="40" rx="7" fill="#43caff"/>
+                <rect class="sp-bar" x="138" y="26" width="14" height="28" rx="7" fill="#43caff"/>
+            </g>
+            <rect x="28" y="52" width="144" height="156" rx="38" fill="url(#spBody)" stroke="#43caff" stroke-width="3"/>
+            <g class="sp-eyes">
+                <ellipse cx="76" cy="92" rx="13" ry="14" fill="#fff"/>
+                <ellipse cx="124" cy="92" rx="13" ry="14" fill="#fff"/>
+                <circle cx="79" cy="94" r="6.5" fill="#08121c"/>
+                <circle cx="121" cy="94" r="6.5" fill="#08121c"/>
+                <circle cx="81" cy="91" r="2" fill="#fff"/>
+                <circle cx="123" cy="91" r="2" fill="#fff"/>
+            </g>
+            <circle cx="52" cy="112" r="7" fill="#ff3b3b" opacity=".4"/>
+            <circle cx="148" cy="112" r="7" fill="#ff3b3b" opacity=".4"/>
+            <path d="M88 112 Q100 124 112 112" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+            <g class="sp-cone">
+                <circle cx="100" cy="162" r="36" fill="#08121c" stroke="#43caff" stroke-width="3"/>
+                <circle cx="100" cy="162" r="24" fill="#0e2d44"/>
+                <circle cx="100" cy="162" r="11" fill="#43caff"/>
+                <circle cx="96" cy="158" r="3.5" fill="#fff" opacity=".8"/>
+            </g>
+            <rect x="52" y="204" width="30" height="12" rx="6" fill="#0b2233" stroke="#43caff" stroke-width="2"/>
+            <rect x="118" y="204" width="30" height="12" rx="6" fill="#0b2233" stroke="#43caff" stroke-width="2"/>
+        </g>
+        <defs>
+            <linearGradient id="spBody" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#1a4766"/>
+                <stop offset="1" stop-color="#0b2233"/>
+            </linearGradient>
+        </defs>
+    </svg>
+    <div class="sp-title">AS AUDIO</div>
+    <div class="sp-sub">DLMS</div>
+    <div class="sp-load"><i></i></div>
+    <div class="sp-msg" id="spMsg">Menyiapkan mesin audio…</div>
+</div>
+<script>
+(function () {
+    var splash = document.getElementById("asSplash");
+    if (!splash) return;
+    var t0 = Date.now(), done = false;
+    var msgs = ["Menyiapkan mesin audio…", "Memuat EQ dan crossover…", "Hampir siap…"];
+    var msgEl = document.getElementById("spMsg"), n = 0;
+    var ticker = setInterval(function () {
+        n = Math.min(n + 1, msgs.length - 1);
+        if (msgEl) msgEl.textContent = msgs[n];
+    }, 700);
+    function hide() {
+        if (done) return;
+        done = true;
+        clearInterval(ticker);
+        splash.classList.add("out");
+        setTimeout(function () { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 600);
+    }
+    function ready() {
+        // tampil minimal ±1,8 detik supaya maskotnya sempat terlihat
+        setTimeout(hide, Math.max(0, 1800 - (Date.now() - t0)));
+    }
+    if (document.readyState === "complete") ready();
+    else window.addEventListener("load", ready);
+    setTimeout(hide, 5000); // pengaman: jangan pernah menahan aplikasi
+})();
+</script>
 <div class="topbar" id="topbar">
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
@@ -875,6 +976,7 @@ body { padding: 0; }
         <button type="button" id="ytDspBtn" class="yt-dsp">DSP: OFF</button>
         <button type="button" id="ytLinkBtn">LINK</button>
         <button type="button" id="ytHomeBtn">BERANDA</button>
+        <button type="button" id="ytMusicBtn">YT MUSIC</button>
     </div>
     <div id="ytLinkRow">
         <input type="text" id="ytLink" placeholder="Tempel link YouTube">
@@ -1258,6 +1360,9 @@ function showMenu(menu, button) {
         if (window.Android && Android.ytSetDsp) Android.ytSetDsp(!dspOn);
     });
 
+    document.getElementById("ytMusicBtn").addEventListener("click", function () {
+        if (window.Android && Android.ytMusic) Android.ytMusic();
+    });
     document.getElementById("ytHomeBtn").addEventListener("click", function () {
         if (window.Android && Android.ytHome) Android.ytHome();
     });
@@ -2559,7 +2664,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         const input = fader.querySelector("input");
         const travel = fader.querySelector(".vfader-travel");
 
-        [12, 6, 0, -6, -12, -24, -36, -48, -60].forEach(db => {
+         [12, 6, 0, -6, -12, -24, -36, -48, -60].forEach(db => {
             const label = document.createElement("span");
             label.textContent = (db > 0 ? "+" : "") + db;
             label.style.setProperty("--at", at(db));
