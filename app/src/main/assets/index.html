@@ -704,6 +704,126 @@ button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25)
 #ytLinkRow button { width:auto; margin:0; padding:10px 16px; }
 #ytMessage { margin:8px 2px 6px; font-size:11px; color:#7fb5d4; min-height:14px; overflow-wrap:anywhere; }
 #youtubeScreen #ytHost { margin-top:0; height:300px; }
+
+/* ===== v1.2 PRO RED: gaya panel kontrol profesional ===== */
+:root { --bg:#0b0b0d; --card:#141417; --card2:#1c1c21; --line:#2c2c33; --red:#e5202e; --red2:#ff3b47; --ok:#27c26a; --tx:#f1f1f3; --mut:#8d8d98; }
+html, body { background: var(--bg); }
+body { background: radial-gradient(110% 45% at 50% -8%, #2a0b0f 0%, var(--bg) 62%) fixed, var(--bg); color: var(--tx); font-family: system-ui, "Roboto", Arial, sans-serif; }
+.section { background: var(--card); border: 1px solid var(--line); border-left: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+.section-title { display: flex; align-items: center; gap: 8px; color: var(--tx); text-shadow: none; font-size: 12px; letter-spacing: 2px; }
+.section-title::before { content: ""; flex: 0 0 4px; height: 14px; background: var(--red); border-radius: 2px; box-shadow: 0 0 8px var(--red); }
+#testScreen .section-title { color: var(--tx); }
+button, .file-label { background: var(--card2); border: 1px solid var(--line); color: var(--tx); box-shadow: none; }
+button:active, .file-label:active { background: #3a1015; }
+.file-label { background: var(--card2); border-style: dashed; border-color: #5a2a30; }
+.player-controls button { background: var(--card2); }
+.player-controls button:nth-child(2), .home-youtube { background: var(--red); border-color: var(--red2); }
+.eq-row button { background: var(--card2); border-color: var(--line); color: var(--tx); }
+.eq-row button.active { background: var(--red); border-color: var(--red2); color: #fff; }
+.quick-grid button { background: var(--card2); border-color: var(--line); color: var(--mut); }
+.quick-grid button.on { background: #12331f; border-color: var(--ok); color: #d9ffe9; box-shadow: 0 0 12px rgba(39,194,106,.35); }
+.builtin-grid button { background: var(--card2); border-color: #4a1c22; color: var(--tx); }
+.home-chip { background: var(--card2); border: 1px solid var(--line); }
+.home-chip b { text-shadow: none; }
+.xo-block, .dyn-block { background: #101013; border-color: var(--line); }
+.xo-block select, #ytLinkRow input, .yt-row input { background: var(--card2); color: var(--tx); border-color: var(--line); }
+.dsp-graph, .graph-wrap { background: linear-gradient(180deg, #101015, #060608); border-color: var(--line); }
+.graph-sticky { background: var(--bg); }
+.graph-hint, #ytMessage { color: var(--mut); }
+input[type=range] { accent-color: var(--red2); }
+.xo-block input, .eq-control input { accent-color: var(--red2); }
+.vfader-cap::after { background: var(--red2); box-shadow: 0 0 8px var(--red2); }
+.vfader.held .vfader-cap, .vfader:focus-visible .vfader-cap { box-shadow: 0 0 0 2px var(--red2), 0 0 18px rgba(255,59,71,.6); }
+.vfader-travel::before { border-color: #3a3a42; }
+.scale span { color: var(--mut); }
+.led-meter { background: #0a0a0c; border-color: var(--line); }
+.home-title { background: linear-gradient(90deg, #ff3b47, #ff8a5c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.track { background: #0a0a0c; }
+.status { color: var(--mut); }
+
+/* bar atas */
+.topbar { background: rgba(11,11,13,.97); border-bottom: 1px solid #3a1217; box-shadow: 0 2px 14px rgba(229,32,46,.15); }
+.tb-brand { display: flex; flex-direction: column; line-height: 1.05; padding-right: 4px; }
+.tb-brand b { font-size: 14px; letter-spacing: 2px; color: var(--tx); }
+.tb-brand b::first-letter { color: var(--red2); }
+.tb-brand small { font-size: 8px; letter-spacing: 1.5px; color: var(--mut); }
+.tb-track { background: #1b1b20; }
+.tb-clip { border-color: var(--line); color: #55555e; }
+.tb-ab { background: var(--card2); border: 1px solid var(--line); color: var(--tx); }
+.tb-ab.b { background: #3a2308; border-color: #ffb347; color: #ffb347; }
+.tb-mute { background: #4a1015; border: 1px solid #8a1d26; }
+
+/* menu bawah */
+.bottom-nav { grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 7px 8px max(env(safe-area-inset-bottom, 0px), 7px); background: #0e0e11; border-top: 1px solid #2a1014; box-shadow: 0 -6px 18px rgba(0,0,0,.6); }
+.bottom-nav .nav-item { position: relative; color: var(--mut); background: transparent; border: 1px solid transparent; border-radius: 10px; box-shadow: none; }
+.bottom-nav .nav-item small { font-size: 9px; letter-spacing: .6px; }
+.bottom-nav .nav-item.active { color: #fff; background: #26090d; border-color: #5a1a22; text-shadow: none; box-shadow: none; }
+.bottom-nav .nav-item.active::before { content: ""; position: absolute; top: -8px; left: 22%; right: 22%; height: 3px; border-radius: 3px; background: var(--red2); box-shadow: 0 0 10px var(--red2); }
+.bottom-nav .nav-item.active span { color: var(--red2); }
+.bottom-nav .nav-item.nav-legacy { display: none !important; }
+
+/* tab PROSES */
+.proc-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; }
+.proc-bar[hidden] { display: none; }
+.proc-bar button { margin: 0; padding: 11px 4px; font-size: 12px; letter-spacing: 1.5px; background: var(--card); border: 1px solid var(--line); color: var(--mut); }
+.proc-bar button.active { background: #26090d; border-color: var(--red); color: #fff; box-shadow: inset 0 -3px 0 var(--red); }
+
+
+/* --- v1.2: sisa warna biru diganti graphite + merah --- */
+.section .section-title, .section-title { color: var(--tx) !important; text-shadow: none !important; }
+.strip, .input-channel, .out-block, .preset-row { background: linear-gradient(180deg, #17171b, #0e0e11); border-color: var(--line); }
+.input-fader-value { color: #ff7b84; background: #0a0a0c; border-color: var(--line); text-shadow: 0 0 10px rgba(255,59,71,.45); }
+.input-actions button, .strip-buttons button, #inputLink, .out-buttons button, .ab-reset, .tes-grid button { background: var(--card2); border-color: var(--line); color: var(--tx); }
+.input-actions button.active, #inputLink.active, .tes-grid button.active, .preset-row button.load, .strip-buttons button.on, .out-buttons button.active { background: var(--red); border-color: var(--red2); color: #fff; box-shadow: none; }
+.home-presets button { background: var(--card2); border-color: var(--line); }
+.home-chip small { color: var(--mut); }
+.home-sub, #tesStatus, .note { color: var(--mut); }
+.home-source { border-color: var(--line); }
+.knob.held .knob-dial, .knob:focus-visible .knob-dial { box-shadow: 0 0 0 2px var(--red2), 0 0 16px rgba(255,59,71,.55); }
+.knob-cap::after { background: var(--red2); box-shadow: 0 0 6px var(--red2); }
+.status { background: #101013; border: 1px solid var(--line); color: var(--mut); }
+#ytHost { border-color: var(--line); }
+.strip .input-fader-value { color: #ff7b84; background: #0a0a0c; border-color: var(--line); text-shadow: 0 0 10px rgba(255,59,71,.45); }
+.knob-value { color: #ff9aa1; }
+.knob-name, .dyn-head { color: #d6d6dc; }
+.dyn-head button.active { background: #12331f; border-color: var(--ok); box-shadow: 0 0 12px rgba(39,194,106,.35); }
+.bottom-nav .nav-item span { display: block; height: 22px; line-height: 22px; }
+.input-fader, .out-block input[type=range], #testScreen input[type=range] { accent-color: var(--red2); }
+
+/* ===== LANDSCAPE: layar lebar seperti panel kontrol ===== */
+@media (orientation: landscape) and (max-height: 560px) {
+    .panel { max-width: none; padding: calc(max(env(safe-area-inset-top, 0px), 4px) + 40px) max(14px, env(safe-area-inset-right, 0px)) 66px max(14px, env(safe-area-inset-left, 0px)); }
+    .topbar { padding: 4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px)); gap: 12px; }
+    .tb-meters { max-width: 420px; }
+    .tb-mute, .tb-ab { padding: 6px 12px; }
+    .bottom-nav { padding: 4px max(10px, env(safe-area-inset-right, 0px)) max(env(safe-area-inset-bottom, 0px), 4px) max(10px, env(safe-area-inset-left, 0px)); }
+    .bottom-nav .nav-item { flex-direction: row; justify-content: center; gap: 7px; padding: 6px 2px; }
+    .bottom-nav .nav-item span { font-size: 16px; }
+    .bottom-nav .nav-item small { font-size: 10px; }
+    .bottom-nav .nav-item.active::before { top: -5px; }
+    .proc-bar { max-width: 520px; margin-bottom: 8px; }
+    .proc-bar button { padding: 8px 4px; }
+    .section { margin-top: 12px; padding: 12px; }
+    .graph-sticky { top: 44px; }
+
+    #homeScreen { column-count: 2; column-gap: 14px; }
+    #homeScreen .home-head { column-span: all; }
+    #homeScreen .section { break-inside: avoid; }
+
+    #eqScreen .section, #dynScreen .section, #outputScreen .section { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+    #eqScreen .section > *, #dynScreen .section > *, #outputScreen .section > * { grid-column: 2; min-width: 0; }
+    #eqScreen .section > .section-title, #dynScreen .section > .section-title, #outputScreen .section > .section-title { grid-column: 1 / -1; }
+    #eqScreen .section > .graph-sticky, #dynScreen .section > .graph-sticky, #outputScreen .section > .graph-sticky { grid-column: 1; grid-row: 2 / span 40; margin: 0; }
+    .graph-sticky .dsp-graph { height: clamp(150px, calc(100vh - 170px), 300px); }
+    .graph-sticky #dynGraph { width: min(100%, calc(100vh - 180px)); height: auto; }
+    #eqScreen .section > .eq-row:first-of-type, .eq-row.eq-channels { margin-top: 0; }
+
+    #inputControlScreen .mixer { max-width: 640px; margin: 0 auto; }
+    .strip-body { height: clamp(170px, calc(100vh - 230px), 320px); }
+    #youtubeScreen #ytHost { height: calc(100vh - 170px); }
+    #presetScreen .section, #testScreen .section { max-width: 860px; margin-left: auto; margin-right: auto; }
+}
+/* ===== END v1.2 PRO RED ===== */
 </style>
 
 </head>
@@ -783,6 +903,7 @@ button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25)
 })();
 </script>
 <div class="topbar" id="topbar">
+    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.2</small></div>
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
@@ -792,6 +913,11 @@ button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25)
     <button type="button" class="tb-mute" id="panicMute">MUTE</button>
 </div>
 <div class="panel">
+<div class="proc-bar" id="procBar" hidden>
+    <button type="button" data-menu="EQ">EQ</button>
+    <button type="button" data-menu="DYNAMICS">DYN</button>
+    <button type="button" data-menu="OUTPUT">XO / OUT</button>
+</div>
 <div id="homeScreen">
     <div class="home-head">
         <div>
@@ -1166,37 +1292,27 @@ button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25)
 
 <!-- AS AUDIO BOTTOM NAVIGATION -->
 <nav class="bottom-nav">
-    <button class="nav-item active" onclick="showMenu('HOME', this)">
+    <button class="nav-item active" id="navHome" onclick="showMenu('HOME', this)">
         <span>⌂</span>
-        <small>HOME</small>
+        <small>BERANDA</small>
     </button>
 
-    <button class="nav-item" onclick="showMenu('INPUT', this)">
-        <span>◉</span>
-        <small>INPUT</small>
+    <button class="nav-item" id="navMixer" onclick="showMenu('INPUT', this)">
+        <span>≣</span>
+        <small>MIXER</small>
     </button>
 
-    <button class="nav-item" onclick="showMenu('EQ', this)">
+    <button class="nav-item" id="navProc" onclick="procOpen(this)">
         <span>〰</span>
-        <small>EQ</small>
+        <small>PROSES</small>
     </button>
 
-    <button class="nav-item" onclick="showMenu('DYNAMICS', this)">
-        <span>▥</span>
-        <small>DYN</small>
-    </button>
-
-    <button class="nav-item" onclick="showMenu('OUTPUT', this)">
-        <span>◈</span>
-        <small>OUTPUT</small>
-    </button>
-
-    <button class="nav-item" onclick="showMenu('YOUTUBE', this)">
+    <button class="nav-item" id="navYt" onclick="showMenu('YOUTUBE', this)">
         <span>▶</span>
         <small>YOUTUBE</small>
     </button>
 
-    <button class="nav-item" onclick="showMenu('PRESET', this)">
+    <button class="nav-item" id="navPreset" onclick="showMenu('PRESET', this)">
         <span>☷</span>
         <small>PRESET</small>
     </button>
@@ -1205,6 +1321,11 @@ button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25)
         <span>◎</span>
         <small>TES</small>
     </button>
+
+    <!-- tombol lama disembunyikan: dipakai kartu HOME untuk berpindah layar -->
+    <button class="nav-item nav-legacy" onclick="showMenu('EQ', this)"><span>〰</span><small>EQ</small></button>
+    <button class="nav-item nav-legacy" onclick="showMenu('DYNAMICS', this)"><span>▥</span><small>DYN</small></button>
+    <button class="nav-item nav-legacy" onclick="showMenu('OUTPUT', this)"><span>◈</span><small>OUTPUT</small></button>
 </nav>
 <script>
 const audioPlayer = document.getElementById("audioPlayer");
@@ -3559,6 +3680,35 @@ if (ASStore.start()) {
     const status = document.getElementById("status");
     if (status) status.textContent = "Setelan terakhir dipulihkan";
 }
+
+// ===== v1.2: NAVIGASI PROSES (EQ / DYN / XO-OUT) =====
+(function () {
+    const PROC = { EQ: 1, DYNAMICS: 1, OUTPUT: 1 };
+    const NAV = { HOME: "navHome", INPUT: "navMixer", EQ: "navProc", DYNAMICS: "navProc", OUTPUT: "navProc",
+                  YOUTUBE: "navYt", PRESET: "navPreset", TES: "navTes" };
+    const orig = window.showMenu;
+    const bar = document.getElementById("procBar");
+    let lastProc = "EQ";
+
+    window.showMenu = function (menu, button) {
+        orig(menu, button);
+        document.querySelectorAll(".bottom-nav .nav-item").forEach(b => b.classList.remove("active"));
+        const t = document.getElementById(NAV[menu]);
+        if (t) t.classList.add("active");
+        const isProc = !!PROC[menu];
+        if (isProc) lastProc = menu;
+        if (bar) {
+            bar.hidden = !isProc;
+            bar.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.menu === menu));
+        }
+        document.body.setAttribute("data-screen", menu);
+    };
+    window.procOpen = function (btn) { window.showMenu(lastProc, btn); };
+    if (bar) bar.querySelectorAll("button").forEach(b => {
+        b.onclick = () => window.showMenu(b.dataset.menu, document.getElementById("navProc"));
+    });
+})();
+// ===== END v1.2 NAVIGASI PROSES =====
 </script>
 </body>
 </html>
