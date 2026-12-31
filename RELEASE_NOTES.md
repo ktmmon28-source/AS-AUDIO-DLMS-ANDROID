@@ -1,8 +1,15 @@
-## AS AUDIO DLMS 1.1
+## AS AUDIO DLMS 1.2
 
 Pengolah audio digital stereo untuk Android: EQ 5 band, crossover, dynamics, output, preset, pemutar MP3 dan tab YouTube dengan DSP.
 
-### Baru
+### Baru di 1.2
+- Tampilan panel kontrol profesional: gelap dengan aksen merah
+- Mode landscape: putar HP, layar jadi dua kolom (grafik di kiri, kontrol di kanan)
+- Menu bawah baru: BERANDA, MIXER, PROSES, YOUTUBE, PRESET, TES
+- PROSES menggabungkan EQ, DYN dan XO / OUT dalam satu tab
+- Rotasi layar tidak lagi memulai ulang aplikasi
+
+### Dari 1.1
 - Tampilan lebih garang, dengan layar pembuka bermaskot
 - Kontrol cepat di HOME: EQ, kompresor, limiter dan mono sekali sentuh
 - 5 preset bawaan: FLAT, VOKAL JELAS, BASS GAHAR, KONSER, MALAM
