@@ -665,6 +665,35 @@ body { padding: 0; }
 @keyframes spRing { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #asSplash * { animation-duration: 3s !important; } }
 
+
+/* ===== TEMA GAHAR ===== */
+body { background: radial-gradient(120% 60% at 50% -10%, #1a0a0e 0%, #080808 55%) fixed, #080808; }
+.section { background: linear-gradient(180deg, #0e1620 0%, #090d13 100%); border: 1px solid #1d2f3f; border-left: 3px solid #e00000; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.45); }
+.section-title { color: #43caff; letter-spacing: 2px; text-shadow: 0 0 10px rgba(67,202,255,.35); }
+.home-title { background: linear-gradient(90deg, #ff3b3b, #ff8a5c 45%, #43caff); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; letter-spacing: 4px; }
+.home-source.on { box-shadow: 0 0 14px rgba(59,226,138,.55); }
+.track { height: 18px; border-radius: 9px; box-shadow: inset 0 2px 5px rgba(0,0,0,.6); }
+.bar { border-radius: 9px; box-shadow: 0 0 10px rgba(166,223,0,.35); }
+button { box-shadow: 0 2px 0 rgba(0,0,0,.5); transition: transform .06s ease, filter .15s ease; }
+button:active { transform: translateY(1px) scale(.985); filter: brightness(1.25); }
+.bottom-nav { background: linear-gradient(180deg, #0c141c, #05080c); border-top: 1px solid #e00000; box-shadow: 0 -6px 20px rgba(224,0,0,.18); }
+.bottom-nav .nav-item.active { color: #fff; text-shadow: 0 0 10px #43caff; box-shadow: inset 0 -3px 0 #43caff; }
+.home-chip { background: linear-gradient(180deg, #12324a, #0b1d2b); }
+.home-chip b { text-shadow: 0 0 8px rgba(67,202,255,.25); }
+.home-presets button.active { box-shadow: 0 0 14px rgba(59,226,138,.5); }
+
+/* ===== KONTROL CEPAT + PRESET BAWAAN ===== */
+.quick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quick-grid button { margin: 0; padding: 14px 2px 12px; font-size: 11px; font-weight: bold; letter-spacing: .5px; background: #1a232c; border: 1px solid #2b3d4d; color: #8aa2b4; }
+.quick-grid button b { display: block; font-size: 15px; margin-top: 4px; letter-spacing: 0; }
+.quick-grid button.on { background: linear-gradient(180deg, #0c8bbd, #075f82); border-color: #43caff; color: #fff; box-shadow: 0 0 14px rgba(67,202,255,.45); }
+.quick-grid button.on b { color: #fff; }
+.builtin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.builtin-grid button { margin: 0; padding: 12px 8px; text-align: left; font-size: 13px; font-weight: bold; background: linear-gradient(180deg, #3a0d0d, #230707); border: 1px solid #7a1d1d; color: #ffd9d9; }
+.builtin-grid button small { display: block; margin-top: 3px; font-weight: normal; font-size: 10px; color: #d99; letter-spacing: 0; }
+.builtin-grid button.active { background: linear-gradient(180deg, #0f8a4a, #0a5a30); border-color: #3be28a; color: #fff; box-shadow: 0 0 14px rgba(59,226,138,.5); }
+.builtin-grid button.active small { color: #c8f5dc; }
+
 /* ===== YOUTUBE (ringkas) ===== */
 #youtubeScreen:not([style*="none"]) ~ .status { display:none; }
 #youtubeScreen .yt-bar { display:grid; grid-template-columns:1.4fr 1fr 1fr 1.1fr; gap:6px; }
@@ -797,6 +826,11 @@ body { padding: 0; }
     </div>
 
     <div class="section">
+        <div class="section-title">KONTROL CEPAT</div>
+        <div class="quick-grid" id="homeQuick"></div>
+    </div>
+
+    <div class="section">
         <div class="section-title">SETELAN AKTIF</div>
         <div class="home-chips" id="homeChips"></div>
     </div>
@@ -804,6 +838,12 @@ body { padding: 0; }
     <div class="section">
         <div class="section-title">PRESET CEPAT</div>
         <div class="home-presets" id="homePresets"></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">PRESET BAWAAN</div>
+        <div class="builtin-grid" id="homeBuiltin"></div>
+        <div class="graph-hint" style="margin-top:12px">Mengatur EQ dan dynamics saja. Volume input, crossover dan output tidak diubah. Kecilkan volume dulu, preset keras bisa menaikkan level.</div>
     </div>
 
     <div class="section">
@@ -2664,7 +2704,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         const input = fader.querySelector("input");
         const travel = fader.querySelector(".vfader-travel");
 
-         [12, 6, 0, -6, -12, -24, -36, -48, -60].forEach(db => {
+        [12, 6, 0, -6, -12, -24, -36, -48, -60].forEach(db => {
             const label = document.createElement("span");
             label.textContent = (db > 0 ? "+" : "") + db;
             label.style.setProperty("--at", at(db));
@@ -3414,6 +3454,105 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     window.homeRefresh();
 })();
 // ===== END HOME =====
+
+// ===== KONTROL CEPAT + PRESET BAWAAN =====
+(() => {
+    const el = id => document.getElementById(id);
+    if (!el("homeQuick") || !el("homeBuiltin")) return;
+    const say = t => { const s = el("status"); if (s) s.textContent = t; };
+
+    // gain per band (60, 250, 1k, 4k, 12k Hz), Q, kompresor, limiter
+    const bands = (gains, qs) => [0, 1].map(() => gains.map((g, i) => ({ gain: g, q: (qs || [])[i] || 1 })));
+    const comp = (on, threshold, ratio, attack, release, makeup) => ({ on, threshold, ratio, attack, release, makeup });
+    const lim = (ceiling, release) => ({ on: true, ceiling, release });
+    const BUILTIN = [
+        { name: "FLAT", note: "Datar, pengaman aktif",
+          eq: [0, 0, 0, 0, 0], comp: comp(false, -20, 2, 20, 200, 0), lim: lim(-1, 100) },
+        { name: "VOKAL JELAS", note: "Suara orang lebih maju",
+          eq: [-3, -2, 1.5, 3.5, 2], q: [0.8, 1, 1, 1, 0.8], comp: comp(true, -24, 3, 15, 150, 3), lim: lim(-1, 100) },
+        { name: "BASS GAHAR", note: "Dentum dalam dan tebal",
+          eq: [6, 2, -1, 1, 2], q: [0.8, 1, 1, 1, 1], comp: comp(true, -20, 4, 20, 200, 2), lim: lim(-1.5, 120) },
+        { name: "KONSER", note: "Keras, padat, terjaga",
+          eq: [4, 0, 1, 3, 4], comp: comp(true, -26, 5, 8, 120, 4), lim: lim(-0.5, 80) },
+        { name: "MALAM", note: "Pelan, tidak menusuk",
+          eq: [2, 0, 0, -2, -3], comp: comp(true, -30, 4, 10, 250, 4), lim: lim(-3, 150) }
+    ];
+
+    const dataOf = b => ({
+        eq: { bands: bands(b.eq, b.q), link: true, bypass: false },
+        dynamics: { comp: b.comp, limiter: b.lim }
+    });
+
+    function isActive(b, snap) {
+        try {
+            const e = snap.eq, d = snap.dynamics;
+            if (e.bypass) return false;
+            if (!e.bands[0].every((p, i) => Math.abs(p.gain - b.eq[i]) < 0.05)) return false;
+            if (!!d.comp.on !== b.comp.on) return false;
+            if (b.comp.on && (Math.abs(d.comp.threshold - b.comp.threshold) > 0.05 ||
+                Math.abs(d.comp.ratio - b.comp.ratio) > 0.05)) return false;
+            return Math.abs(d.limiter.ceiling - b.lim.ceiling) < 0.05;
+        } catch (e) { return false; }
+    }
+
+    function applyBuiltin(b) {
+        ASStore.apply(dataOf(b));
+        ASStore.flush();
+        say("PRESET " + b.name + " AKTIF");
+        window.homeRefresh && window.homeRefresh();
+    }
+
+    const QUICK = [
+        { key: "eq", label: "EQ", get: s => !s.eq.bypass,
+          flip: s => ({ eq: Object.assign({}, s.eq, { bypass: !s.eq.bypass }) }) },
+        { key: "comp", label: "KOMP", get: s => !!s.dynamics.comp.on,
+          flip: s => ({ dynamics: { comp: Object.assign({}, s.dynamics.comp, { on: !s.dynamics.comp.on }), limiter: s.dynamics.limiter } }) },
+        { key: "lim", label: "LIMIT", get: s => !!s.dynamics.limiter.on,
+          flip: s => ({ dynamics: { comp: s.dynamics.comp, limiter: Object.assign({}, s.dynamics.limiter, { on: !s.dynamics.limiter.on }) } }) },
+        { key: "mono", label: "MONO", get: s => !!s.output.mono,
+          flip: s => ({ output: Object.assign({}, s.output, { mono: !s.output.mono }) }) }
+    ];
+
+    // tombol dibuat sekali, hanya statusnya yang diperbarui
+    const quickBtn = {};
+    QUICK.forEach(q => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = q.label + "<b></b>";
+        b.onclick = () => {
+            ASStore.apply(q.flip(ASStore.snapshot()));
+            ASStore.flush();
+            window.homeRefresh && window.homeRefresh();
+        };
+        el("homeQuick").appendChild(b);
+        quickBtn[q.key] = b;
+    });
+
+    const builtinBtn = BUILTIN.map(b => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.innerHTML = b.name + "<small>" + b.note + "</small>";
+        btn.onclick = () => applyBuiltin(b);
+        el("homeBuiltin").appendChild(btn);
+        return btn;
+    });
+
+    function render() {
+        const snap = ASStore.snapshot();
+        QUICK.forEach(q => {
+            const on = q.get(snap);
+            quickBtn[q.key].classList.toggle("on", on);
+            quickBtn[q.key].querySelector("b").textContent = on ? "ON" : "OFF";
+        });
+        BUILTIN.forEach((b, i) => builtinBtn[i].classList.toggle("active", isActive(b, snap)));
+    }
+
+    const prev = window.homeRefresh;
+    window.homeRefresh = function () { if (prev) prev(); render(); };
+    window.asBuiltinPresets = BUILTIN.map(b => b.name);
+    render();
+})();
+// ===== END KONTROL CEPAT =====
 
 // Semua menu sudah siap: pulihkan setelan terakhir
 if (ASStore.start()) {
