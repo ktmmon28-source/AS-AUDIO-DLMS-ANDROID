@@ -1,0 +1,84 @@
+name: Rilis APK AS AUDIO DLMS
+
+# Jalan otomatis saat tag versi dibuat (contoh v1.1), atau manual lewat tab Actions.
+# Hasilnya: halaman Release di GitHub berisi APK yang bisa diunduh siapa saja.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Nama tag rilis (contoh v1.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Siapkan kunci tanda tangan
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AS_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secret AS_KEYSTORE_BASE64 / AS_KEYSTORE_PASSWORD belum diisi"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/asaudio.p12"
+          keytool -list -keystore "$RUNNER_TEMP/asaudio.p12" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -alias asaudio > /dev/null
+
+      - name: Build APK
+        env:
+          AS_KEYSTORE_FILE: ${{ runner.temp }}/asaudio.p12
+          AS_KEYSTORE_PASSWORD: ${{ secrets.AS_KEYSTORE_PASSWORD }}
+        run: gradle assembleDebug
+
+      - name: Cek tanda tangan APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs \
+            app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Buat Release dan lampirkan APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "AS-AUDIO-DLMS-${TAG}.apk"
+          sha256sum "AS-AUDIO-DLMS-${TAG}.apk" > "AS-AUDIO-DLMS-${TAG}.apk.sha256"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "AS-AUDIO-DLMS-${TAG}.apk" "AS-AUDIO-DLMS-${TAG}.apk.sha256" --clobber
+          else
+            gh release create "$TAG" "AS-AUDIO-DLMS-${TAG}.apk" "AS-AUDIO-DLMS-${TAG}.apk.sha256" \
+              --target "${{ github.sha }}" \
+              --title "AS AUDIO DLMS ${TAG}" \
+              --notes-file RELEASE_NOTES.md
+          fi
