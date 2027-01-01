@@ -100,6 +100,7 @@ private var nativeMp3CurrentIndex = -1
         private const val REQUEST_AUDIO_PERMISSION = 1002
         private const val REQUEST_FILE_PICKER = 1003
         private const val REQUEST_NOTIF_PERMISSION = 1004
+        private const val REQUEST_MIC_PERMISSION = 1005
     }
 
     private val captureStatusReceiver = object : BroadcastReceiver() {
@@ -154,6 +155,10 @@ private var nativeMp3CurrentIndex = -1
 
     override fun onStop() {
         super.onStop()
+        if (MicMeter.isRunning() && ::webView.isInitialized) {
+            MicMeter.stop()
+            webView.evaluateJavascript("window.onMicResult && window.onMicResult(2);", null)
+        }
         if (::yt.isInitialized) yt.setBackground(true)
     }
 
@@ -566,6 +571,33 @@ fun getSpectrum(): String {
     return sb.toString()
 }
 
+  // Mikrofon untuk RTA: 1 = mulai, 0 = menunggu izin (hasil lewat window.onMicResult), -1 = gagal
+  @JavascriptInterface
+fun micStart(): Int {
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+        != PackageManager.PERMISSION_GRANTED
+    ) {
+        runOnUiThread {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQUEST_MIC_PERMISSION
+            )
+        }
+        return 0
+    }
+    return if (MicMeter.start()) 1 else -1
+}
+
+  @JavascriptInterface
+fun micStop() {
+    MicMeter.stop()
+}
+
+  @JavascriptInterface
+fun rtaSource(source: Int) {
+    NativeDsp.setRtaSource(source)
+}
+
   @JavascriptInterface
 fun getClip(): Boolean {
     return NativeDsp.getPcmClip()
@@ -601,6 +633,17 @@ fun getMp3RightLevel(): Float {
             permissions,
             grantResults
         )
+
+        if (requestCode == REQUEST_MIC_PERMISSION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val result = if (!granted) -2 else if (MicMeter.start()) 1 else -1
+            webView.evaluateJavascript(
+                "window.onMicResult && window.onMicResult($result);",
+                null
+            )
+            return
+        }
 
         if (requestCode == REQUEST_AUDIO_PERMISSION) {
             if (grantResults.isNotEmpty() &&
