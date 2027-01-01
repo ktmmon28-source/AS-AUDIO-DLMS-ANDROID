@@ -1,8 +1,15 @@
-## AS AUDIO DLMS 1.3
+## AS AUDIO DLMS 1.4
 
 Pengolah audio digital stereo untuk Android: EQ 10 band, crossover, dynamics, output, preset, pemutar MP3 dan tab YouTube dengan DSP.
 
-### Baru di 1.3
+### Baru di 1.4
+- AUTO EQ: satu tombol di layar EQ. Aplikasi memutar pink noise, merekam lewat mikrofon HP, menghitung koreksi, lalu mengisi EQ 10 band
+- Target kurva: DATAR atau BASS + (bass sedikit lebih kuat)
+- Koreksi dibatasi ±6 dB, pita yang tertutup bising ruangan diabaikan
+- Tombol KEMBALIKAN mengembalikan EQ ke kondisi sebelum Auto EQ
+- Pengukuran otomatis berhenti dan EQ tidak diubah bila dibatalkan atau aplikasi pindah ke latar belakang
+
+### Di 1.3
 - EQ parametrik 10 band (32 Hz sampai 12 kHz), lebih halus untuk membentuk suara
 - Preset lama dan preset bawaan (5 band) tetap terbaca, otomatis ditempatkan di band yang sesuai
 - RTA dari mikrofon HP: tombol SUMBER di layar EQ, pilih KELUARAN atau MIKROFON. Hasil mikrofon untuk perbandingan, bukan angka mutlak
