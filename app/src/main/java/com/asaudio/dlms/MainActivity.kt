@@ -157,6 +157,8 @@ private var nativeMp3CurrentIndex = -1
         super.onStop()
         if (MicMeter.isRunning() && ::webView.isInitialized) {
             MicMeter.stop()
+            // Auto EQ memutar noise: jangan dibiarkan menyala di latar belakang
+            NativeDsp.genStop()
             webView.evaluateJavascript("window.onMicResult && window.onMicResult(2);", null)
         }
         if (::yt.isInitialized) yt.setBackground(true)
