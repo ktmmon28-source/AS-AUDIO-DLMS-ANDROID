@@ -65,6 +65,11 @@ object NativeDsp {
     // Analyzer spektrum: 31 pita 1/3 oktaf (20 Hz - 20 kHz), dBFS
     external fun getSpectrum(): FloatArray
 
+    // Sumber analyzer: 0 = keluaran (setelah DSP), 1 = mikrofon
+    external fun setRtaSource(source: Int)
+    external fun micReset()
+    external fun micWrite(samples: ShortArray, count: Int)
+
     external fun stopPcmStream()
     external fun getPcmLeftLevel(): Float
 external fun getPcmRightLevel(): Float
