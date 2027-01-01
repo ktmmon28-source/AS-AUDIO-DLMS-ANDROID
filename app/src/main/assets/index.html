@@ -445,6 +445,7 @@ h2 {
 .eq-row button.active { background:#087eaa; border-color:#43caff; color:#fff; }
 .eq-channels { grid-template-columns:1fr 1fr 1.3fr; }
 .eq-bands { grid-template-columns:repeat(5, 1fr); }
+.eq-bands button { padding-left:0; padding-right:0; }
 .eq-actions { grid-template-columns:1fr 1fr; }
 .eq-control { margin-top:16px; }
 .eq-control input { width:100%; height:30px; accent-color:#35c5ff; }
@@ -903,7 +904,7 @@ input[type=range] { accent-color: var(--red2); }
 })();
 </script>
 <div class="topbar" id="topbar">
-    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.2</small></div>
+    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.3</small></div>
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
@@ -1061,14 +1062,14 @@ input[type=range] { accent-color: var(--red2); }
 
 <div id="eqScreen" style="display:none;">
     <div class="section">
-        <div class="section-title">PARAMETRIC EQ • 5 BAND</div>
+        <div class="section-title">PARAMETRIC EQ • 10 BAND</div>
 
         <div class="graph-sticky">
             <div class="graph-wrap">
                 <canvas id="rtaCanvas"></canvas>
                 <canvas id="eqGraph" class="dsp-graph"></canvas>
             </div>
-            <div class="graph-hint">Geser titik 1–5 : kiri/kanan = frekuensi, atas/bawah = gain • batang = spektrum (RTA)</div>
+            <div class="graph-hint">Geser titik 1–10 : kiri/kanan = frekuensi, atas/bawah = gain • batang = spektrum (RTA)</div>
         </div>
 
         <div class="eq-row eq-channels">
@@ -1100,7 +1101,9 @@ input[type=range] { accent-color: var(--red2); }
         </div>
         <div class="eq-row eq-actions">
             <button type="button" id="eqRta">RTA : ON</button>
+            <button type="button" id="eqRtaSrc">SUMBER : KELUARAN</button>
         </div>
+        <div class="graph-hint" id="eqRtaNote" style="display:none;text-align:left">Mode MIKROFON: memakai mikrofon HP yang tidak terkalibrasi, jadi hasilnya untuk membandingkan sebelum dan sesudah, bukan angka mutlak. Dekatkan HP ke posisi dengar dan jangan terlalu dekat speaker. Mikrofon mati otomatis saat kamu keluar dari layar EQ.</div>
     </div>
 </div>
 
@@ -2316,8 +2319,71 @@ const ASGraph = (() => {
         draw();
     }
 
+    // ----- sumber RTA: 0 = keluaran (setelah DSP), 1 = mikrofon HP -----
+    const srcBtn = document.getElementById("eqRtaSrc");
+    const srcNote = document.getElementById("eqRtaNote");
+    let src = 0, waiting = false;
+    const sayStatus = t => { const st = document.getElementById("status"); if (st) st.textContent = t; };
+
+    function paintSource() {
+        if (!srcBtn) return;
+        srcBtn.textContent = src === 1 ? "SUMBER : MIKROFON" : "SUMBER : KELUARAN";
+        srcBtn.classList.toggle("active", src === 1);
+        if (srcNote) srcNote.style.display = src === 1 ? "block" : "none";
+    }
+
+    function setSource(next) {
+        level.fill(BOTTOM); peak.fill(BOTTOM);
+        if (next === 1) {
+            if (!window.Android || !Android.micStart || !Android.rtaSource) {
+                sayStatus("Mikrofon tidak tersedia di versi ini");
+                return;
+            }
+            const r = Android.micStart();
+            if (r === 1) {
+                Android.rtaSource(1);
+                src = 1;
+                if (!on) { on = true; paintButton(); sync(); }
+            } else if (r === 0) {
+                waiting = true;          // menunggu jawaban izin (window.onMicResult)
+                return;
+            } else {
+                sayStatus("Mikrofon gagal dibuka");
+                return;
+            }
+        } else {
+            waiting = false;
+            if (window.Android && Android.micStop) Android.micStop();
+            if (window.Android && Android.rtaSource) Android.rtaSource(0);
+            src = 0;
+        }
+        paintSource();
+    }
+
+    window.onMicResult = r => {
+        const wasWaiting = waiting;
+        waiting = false;
+        level.fill(BOTTOM); peak.fill(BOTTOM);
+        if (r === 1 && wasWaiting && window.Android && Android.rtaSource) {
+            Android.rtaSource(1);
+            src = 1;
+            if (!on) { on = true; paintButton(); sync(); }
+        } else {
+            src = 0;
+            if (window.Android && Android.rtaSource) Android.rtaSource(0);
+            if (r === -2) sayStatus("Izin mikrofon ditolak");
+            else if (r === -1) sayStatus("Mikrofon gagal dibuka");
+            else if (r === 2) sayStatus("Mikrofon dimatikan saat aplikasi di latar belakang");
+        }
+        paintSource();
+    };
+
+    if (srcBtn) srcBtn.addEventListener("click", () => setSource(src === 1 ? 0 : 1));
+
     function sync() {
         const visible = on && eqScreen && eqScreen.style.display !== "none";
+        // mikrofon hanya hidup selama layar EQ terbuka dan RTA menyala
+        if (!visible && (src === 1 || waiting)) setSource(0);
         if (visible && !timer) { last = performance.now(); timer = setInterval(tick, 66); }
         if (!visible && timer) { clearInterval(timer); timer = null; }
         if (!on) draw();
@@ -2325,6 +2391,7 @@ const ASGraph = (() => {
 
     btn.addEventListener("click", () => {
         on = !on;
+        if (!on && src === 1) setSource(0);
         try { localStorage.setItem("asRta", on ? "1" : "0"); } catch (e) {}
         paintButton();
         level.fill(BOTTOM); peak.fill(BOTTOM);
@@ -2332,6 +2399,7 @@ const ASGraph = (() => {
         draw();
     });
     paintButton();
+    paintSource();
     // layar EQ dibuka/ditutup lewat style.display: pantau perubahan itu
     if (eqScreen) new MutationObserver(sync).observe(eqScreen, { attributes: true, attributeFilter: ["style"] });
     window.addEventListener("resize", () => { if (on) draw(); });
@@ -2476,9 +2544,10 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
 
 // ===== AS AUDIO PARAMETRIC EQ UI =====
 (() => {
-    const DEFAULT_FREQS = [60, 250, 1000, 4000, 12000];
+    const DEFAULT_FREQS = [32, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 12000];
+    const OLD_SLOTS = [1, 3, 5, 7, 9]; // preset lama 5 band (60, 250, 1k, 4k, 12k) menempati slot ini
     const makeBands = () =>
-        DEFAULT_FREQS.map(freq => ({ freq: freq, gain: 0, q: 1 }));
+        DEFAULT_FREQS.map(freq => ({ freq: freq, gain: 0, q: 1.4 }));
     const eq = [makeBands(), makeBands()]; // [L, R]
     let channel = 0;
     let band = 0;
@@ -2489,7 +2558,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     const hasNative = name => window.Android && Android[name];
 
     const { toFreq, toPos, formatFreq, clamp } = ASGraph;
-    const COLORS = ["#ff6b6b", "#ffb347", "#6ee77a", "#43d9e6", "#c58bff"];
+    const COLORS = ["#ff6b6b", "#ff9a4d", "#ffd24d", "#a6e65a", "#4fe3a0", "#43d9e6", "#4fa3ff", "#8c8bff", "#c58bff", "#ff7bd0"];
     const graph = ASGraph.create("eqGraph", 15, -15, [12, 6, 0, -6, -12]);
 
     function send(ch, b) {
@@ -2537,7 +2606,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
             bypass ? "#8a7a45" : "#43caff", 2.5, null, 0, !bypass);
 
         // Titik band; band terpilih digambar paling atas
-        const order = [0, 1, 2, 3, 4].filter(i => i !== band).concat(band);
+        const order = DEFAULT_FREQS.map((_, i) => i).filter(i => i !== band).concat(band);
         order.forEach(i => graph.node(eq[channel][i].freq, eq[channel][i].gain,
             COLORS[i], String(i + 1), i === band));
     };
@@ -2593,7 +2662,7 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     DEFAULT_FREQS.forEach((_, i) => {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = "BAND " + (i + 1);
+        button.textContent = String(i + 1);
         button.onclick = () => { band = i; refresh(); };
         el("eqBands").appendChild(button);
     });
@@ -2635,8 +2704,11 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         }),
         set: d => {
             [0, 1].forEach(ch => {
+                const src = (d.bands && d.bands[ch]) || [];
+                const legacy = src.length > 0 && src.length <= 5;
                 eq[ch] = makeBands().map((base, i) => {
-                    const p = (d.bands && d.bands[ch] && d.bands[ch][i]) || {};
+                    const k = legacy ? OLD_SLOTS.indexOf(i) : i;
+                    const p = (k >= 0 && src[k]) || {};
                     return {
                         freq: ASStore.num(p.freq, 20, 20000, base.freq),
                         gain: ASStore.num(p.gain, -12, 12, base.gain),
@@ -3582,8 +3654,14 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
     if (!el("homeQuick") || !el("homeBuiltin")) return;
     const say = t => { const s = el("status"); if (s) s.textContent = t; };
 
-    // gain per band (60, 250, 1k, 4k, 12k Hz), Q, kompresor, limiter
-    const bands = (gains, qs) => [0, 1].map(() => gains.map((g, i) => ({ gain: g, q: (qs || [])[i] || 1 })));
+    // gain per band lama (60, 250, 1k, 4k, 12k Hz) dipetakan ke slot EQ 10 band, Q, kompresor, limiter
+    const SLOTS = [1, 3, 5, 7, 9]; // 60, 250, 1k, 4k, 12k Hz di EQ 10 band
+    const expand = (gains, qs) => {
+        const out = Array.from({ length: 10 }, () => ({ gain: 0, q: 1.4 }));
+        gains.forEach((g, i) => { out[SLOTS[i]] = { gain: g, q: (qs || [])[i] || 1 }; });
+        return out;
+    };
+    const bands = (gains, qs) => [0, 1].map(() => expand(gains, qs));
     const comp = (on, threshold, ratio, attack, release, makeup) => ({ on, threshold, ratio, attack, release, makeup });
     const lim = (ceiling, release) => ({ on: true, ceiling, release });
     const BUILTIN = [
@@ -3608,7 +3686,8 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
         try {
             const e = snap.eq, d = snap.dynamics;
             if (e.bypass) return false;
-            if (!e.bands[0].every((p, i) => Math.abs(p.gain - b.eq[i]) < 0.05)) return false;
+            const want = expand(b.eq, b.q).map(p => p.gain);
+            if (!e.bands[0].every((p, i) => Math.abs(p.gain - want[i]) < 0.05)) return false;
             if (!!d.comp.on !== b.comp.on) return false;
             if (b.comp.on && (Math.abs(d.comp.threshold - b.comp.threshold) > 0.05 ||
                 Math.abs(d.comp.ratio - b.comp.ratio) > 0.05)) return false;
