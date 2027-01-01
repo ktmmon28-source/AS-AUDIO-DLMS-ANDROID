@@ -14,9 +14,10 @@
 #include <vector>
 
 // ===== PARAMETRIC EQ =====
-static constexpr int kEqBands = 5;
+static constexpr int kEqBands = 10;
 static constexpr int kEqBlock = 32; // koefisien diperbarui tiap 32 frame
-static constexpr float kEqFreqs[kEqBands] = {60.0f, 250.0f, 1000.0f, 4000.0f, 12000.0f};
+static constexpr float kEqFreqs[kEqBands] = {
+    32.0f, 60.0f, 120.0f, 250.0f, 500.0f, 1000.0f, 2000.0f, 4000.0f, 8000.0f, 12000.0f};
 
 struct EqTarget {
     std::atomic<float> freq{1000.0f};
@@ -405,18 +406,36 @@ public:
     // Pita 1/3 oktaf 20 Hz - 20 kHz dari sinyal akhir (mono), dBFS
     // (sinus skala penuh = 0 dBFS). -120 = tidak ada sinyal.
     static constexpr int kRtaBands = 31;
+    // Sumber: 0 = sinyal keluaran (setelah DSP), 1 = mikrofon
+    void setRtaSource(int source) {
+        mRtaSource.store(source == 1 ? 1 : 0, std::memory_order_relaxed);
+    }
+
+    // Sampel mikrofon (mono, 48 kHz) dari Kotlin
+    void micWrite(const float* samples, int count) {
+        uint64_t w = mMicWrite.load(std::memory_order_relaxed);
+        for (int i = 0; i < count; ++i) mMicBuf[(w + i) & kRtaMask] = samples[i];
+        mMicWrite.store(w + count, std::memory_order_release);
+    }
+
+    void micReset() {
+        mMicWrite.store(0, std::memory_order_relaxed);
+    }
+
     void spectrum(float* out) {
         for (int b = 0; b < kRtaBands; ++b) out[b] = -120.0f;
-        if (!mWanted.load(std::memory_order_relaxed)) return;
-        const uint64_t w = mRtaWrite.load(std::memory_order_acquire);
+        const bool mic = mRtaSource.load(std::memory_order_relaxed) == 1;
+        if (!mic && !mWanted.load(std::memory_order_relaxed)) return;
+        const uint64_t w = (mic ? mMicWrite : mRtaWrite).load(std::memory_order_acquire);
         if (w < kRtaSize) return;
+        const float* ring = mic ? mMicBuf.data() : mRtaBuf.data();
 
         std::lock_guard<std::mutex> lock(mRtaMutex);
         if (mRtaRe.empty()) rtaInit();
-        const float rate = mSampleRate;
+        const float rate = mic ? kMicRate : mSampleRate;
         const uint64_t first = w - kRtaSize;
         for (int n = 0; n < kRtaSize; ++n) {
-            mRtaRe[n] = mRtaBuf[(first + n) & kRtaMask] * mRtaWin[n];
+            mRtaRe[n] = ring[(first + n) & kRtaMask] * mRtaWin[n];
             mRtaIm[n] = 0.0f;
         }
         fft(mRtaRe.data(), mRtaIm.data(), kRtaSize);
@@ -940,6 +959,10 @@ private:
     static constexpr uint64_t kRtaMask = kRtaRing - 1;
     std::array<float, kRtaRing> mRtaBuf{};
     std::atomic<uint64_t> mRtaWrite{0};
+    static constexpr float kMicRate = 48000.0f;
+    std::array<float, kRtaRing> mMicBuf{};
+    std::atomic<uint64_t> mMicWrite{0};
+    std::atomic<int> mRtaSource{0};
     std::mutex mRtaMutex;
     std::vector<float> mRtaRe, mRtaIm, mRtaWin, mRtaCos, mRtaSin;
 
@@ -1362,6 +1385,38 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_com_asaudio_dlms_NativeDsp_genState(JNIEnv*, jobject) {
     return gPcmEngine.genState();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setRtaSource(JNIEnv*, jobject, jint source) {
+    gPcmEngine.setRtaSource(source);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_micReset(JNIEnv*, jobject) {
+    gPcmEngine.micReset();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_micWrite(
+        JNIEnv* env, jobject, jshortArray samples, jint count) {
+    if (samples == nullptr || count <= 0) return;
+    const jsize length = env->GetArrayLength(samples);
+    const int n = std::min<int>(count, length);
+    jshort* data = env->GetShortArrayElements(samples, nullptr);
+    if (data == nullptr) return;
+    float buffer[4096];
+    int done = 0;
+    while (done < n) {
+        const int chunk = std::min(n - done, 4096);
+        for (int i = 0; i < chunk; ++i) buffer[i] = data[done + i] * (1.0f / 32768.0f);
+        gPcmEngine.micWrite(buffer, chunk);
+        done += chunk;
+    }
+    env->ReleaseShortArrayElements(samples, data, JNI_ABORT);
 }
 
 extern "C"
