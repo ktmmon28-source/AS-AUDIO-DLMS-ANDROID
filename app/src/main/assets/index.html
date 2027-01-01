@@ -825,6 +825,19 @@ input[type=range] { accent-color: var(--red2); }
     #presetScreen .section, #testScreen .section { max-width: 860px; margin-left: auto; margin-right: auto; }
 }
 /* ===== END v1.2 PRO RED ===== */
+
+/* ===== v1.4 AUTO EQ ===== */
+.as-modal { background: var(--card); border: 1px solid var(--red); box-shadow: 0 10px 40px rgba(0,0,0,.7), 0 0 24px rgba(229,32,46,.25); }
+.as-modal-text { color: var(--tx); }
+.as-modal-yes { background: var(--red); border-color: var(--red2); color: #fff; }
+.auto-title { font-size: 12px; letter-spacing: 2px; color: var(--mut); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.auto-title::before { content: ""; width: 4px; height: 14px; background: var(--red); border-radius: 2px; box-shadow: 0 0 8px var(--red); }
+.auto-targets { grid-template-columns: 1fr 1fr; margin: 0 0 14px; }
+.auto-bar { height: 8px; background: #0a0a0c; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 2px 0 16px; }
+.auto-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--red), var(--red2)); transition: width .15s linear; }
+button:disabled { opacity: .38; }
+#autoEqBox { max-height: calc(100vh - 24px); overflow-y: auto; }
+/* ===== END v1.4 AUTO EQ ===== */
 </style>
 
 </head>
@@ -904,7 +917,7 @@ input[type=range] { accent-color: var(--red2); }
 })();
 </script>
 <div class="topbar" id="topbar">
-    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.3</small></div>
+    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.4</small></div>
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
@@ -1103,6 +1116,10 @@ input[type=range] { accent-color: var(--red2); }
             <button type="button" id="eqRta">RTA : ON</button>
             <button type="button" id="eqRtaSrc">SUMBER : KELUARAN</button>
         </div>
+        <div class="eq-row eq-actions">
+            <button type="button" id="eqAuto">AUTO EQ</button>
+            <button type="button" id="eqAutoUndo" disabled>KEMBALIKAN</button>
+        </div>
         <div class="graph-hint" id="eqRtaNote" style="display:none;text-align:left">Mode MIKROFON: memakai mikrofon HP yang tidak terkalibrasi, jadi hasilnya untuk membandingkan sebelum dan sesudah, bukan angka mutlak. Dekatkan HP ke posisi dengar dan jangan terlalu dekat speaker. Mikrofon mati otomatis saat kamu keluar dari layar EQ.</div>
     </div>
 </div>
@@ -1294,6 +1311,18 @@ input[type=range] { accent-color: var(--red2); }
 </div><!-- /panel -->
 
 <!-- AS AUDIO BOTTOM NAVIGATION -->
+<div class="as-modal-back" id="autoEqBack" style="display:none">
+    <div class="as-modal" id="autoEqBox">
+        <div class="auto-title" id="autoEqTitle">AUTO EQ</div>
+        <div class="as-modal-text" id="autoEqText"></div>
+        <div class="eq-row auto-targets" id="autoEqTargets">
+            <button type="button" data-t="0">TARGET : DATAR</button>
+            <button type="button" data-t="1">TARGET : BASS +</button>
+        </div>
+        <div class="auto-bar" id="autoEqBarWrap"><i id="autoEqBar"></i></div>
+        <div class="as-modal-row" id="autoEqButtons"></div>
+    </div>
+</div>
 <nav class="bottom-nav">
     <button class="nav-item active" id="navHome" onclick="showMenu('HOME', this)">
         <span>⌂</span>
@@ -2332,8 +2361,15 @@ const ASGraph = (() => {
         if (srcNote) srcNote.style.display = src === 1 ? "block" : "none";
     }
 
+    // ----- kendali untuk Auto EQ -----
+    let pendingCb = null, internalRelease = false;
+    const notifyLost = () => {
+        if (window.ASRtaCtl && typeof window.ASRtaCtl.onLost === "function") window.ASRtaCtl.onLost();
+    };
+
     function setSource(next) {
         level.fill(BOTTOM); peak.fill(BOTTOM);
+        const hadMic = src === 1 || waiting;
         if (next === 1) {
             if (!window.Android || !Android.micStart || !Android.rtaSource) {
                 sayStatus("Mikrofon tidak tersedia di versi ini");
@@ -2356,9 +2392,23 @@ const ASGraph = (() => {
             if (window.Android && Android.micStop) Android.micStop();
             if (window.Android && Android.rtaSource) Android.rtaSource(0);
             src = 0;
+            if (hadMic && !internalRelease) notifyLost();
         }
         paintSource();
     }
+
+    window.ASRtaCtl = {
+        onLost: null,
+        isMic: () => src === 1,
+        acquire(cb) {
+            if (src === 1) { cb(true); return; }
+            pendingCb = cb;
+            setSource(1);
+            if (src === 1) { const f = pendingCb; pendingCb = null; if (f) f(true); }
+            else if (!waiting) { const f = pendingCb; pendingCb = null; if (f) f(false); }
+        },
+        release() { internalRelease = true; try { setSource(0); } finally { internalRelease = false; } }
+    };
 
     window.onMicResult = r => {
         const wasWaiting = waiting;
@@ -2376,6 +2426,10 @@ const ASGraph = (() => {
             else if (r === 2) sayStatus("Mikrofon dimatikan saat aplikasi di latar belakang");
         }
         paintSource();
+        const cb = pendingCb;
+        pendingCb = null;
+        if (cb) cb(src === 1);
+        else if (src === 0 && !wasWaiting) notifyLost();
     };
 
     if (srcBtn) srcBtn.addEventListener("click", () => setSource(src === 1 ? 0 : 1));
@@ -2405,6 +2459,277 @@ const ASGraph = (() => {
     window.addEventListener("resize", () => { if (on) draw(); });
     sync();
 })();
+
+// ===== AUTO EQ: ukur dengan mikrofon, hitung koreksi, isi EQ 10 band =====
+(() => {
+    const N_BANDS = 31;                                   // pita RTA 1/3 oktaf, pusat 20 * 2^(b/3)
+    const FREQS = [32, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 12000];
+    const Q = 1.4, MAX_DB = 6, LEVEL_DB = -28;
+    const centre = b => 20 * Math.pow(2, b / 3);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    // respons satu band peaking (dB), sama dengan filter di C++
+    function peqDb(gain, f0, q, f) {
+        const w = 2 * Math.PI * f / 48000, w0 = 2 * Math.PI * f0 / 48000;
+        const a = Math.pow(10, gain / 40), alpha = Math.sin(w0) / (2 * q), c = -2 * Math.cos(w0);
+        const b0 = 1 + alpha * a, b2 = 1 - alpha * a, a0 = 1 + alpha / a, a2 = 1 - alpha / a;
+        const cw = Math.cos(w), sw = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+        const nr = b0 + c * cw + b2 * c2, ni = -(c * sw + b2 * s2);
+        const dr = a0 + c * cw + a2 * c2, di = -(c * sw + a2 * s2);
+        return 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+    }
+
+    const bassBoost = f => f <= 80 ? 4 : f >= 250 ? 0 : 4 * (1 - Math.log(f / 80) / Math.log(250 / 80));
+
+    // L = level sinyal per pita (dBFS), N = level ruangan tanpa sinyal, target 0 = datar, 1 = bass +
+    function compute(L, N, target) {
+        const valid = [];
+        for (let b = 0; b < N_BANDS; b++) {
+            const f = centre(b);
+            valid[b] = f >= 62 && f <= 10100 && L[b] > -110 && (L[b] - N[b]) >= 8;
+        }
+        let sum = 0, cnt = 0;
+        for (let b = 0; b < N_BANDS; b++) {
+            const f = centre(b);
+            if (valid[b] && f >= 240 && f <= 4100) { sum += L[b]; cnt++; }
+        }
+        if (cnt < 6) return { error: "Suara tes tidak cukup jelas tertangkap. Naikkan volume HP atau cari tempat yang lebih tenang." };
+        const ref = sum / cnt;
+
+        // haluskan sedikit (1/3 - 1/3 - 1/3 dengan bobot 1-2-1) agar lembah sempit tidak ikut dikejar
+        const sm = [];
+        for (let b = 0; b < N_BANDS; b++) {
+            if (!valid[b]) { sm[b] = null; continue; }
+            let t = 0, w = 0;
+            [[-1, 1], [0, 2], [1, 1]].forEach(([d, k]) => {
+                const i = b + d;
+                if (i >= 0 && i < N_BANDS && valid[i]) { t += k * (L[i] - ref); w += k; }
+            });
+            sm[b] = t / w;
+        }
+
+        // koreksi yang diinginkan per pita
+        const want = new Array(N_BANDS).fill(0), wt = new Array(N_BANDS).fill(0);
+        let lo = -1, hi = -1;
+        for (let b = 0; b < N_BANDS; b++) if (valid[b]) { if (lo < 0) lo = b; hi = b; }
+        for (let b = 0; b < N_BANDS; b++) {
+            if (valid[b]) { want[b] = clamp(bassBoost(centre(b)) * (target === 1 ? 1 : 0) - sm[b], -MAX_DB, MAX_DB); wt[b] = 1; }
+        }
+        for (let b = 0; b < N_BANDS; b++) {
+            if (valid[b]) continue;
+            if (b < lo) { want[b] = want[lo] * Math.max(0, 1 - (lo - b) / 6); wt[b] = 0.3; }
+            else if (b > hi) { want[b] = want[hi] * Math.max(0, 1 - (b - hi) / 6); wt[b] = 0.3; }
+            else {
+                let l = b, h = b;
+                while (!valid[l]) l--;
+                while (!valid[h]) h++;
+                want[b] = want[l] + (want[h] - want[l]) * (b - l) / (h - l);
+                wt[b] = 0.3;
+            }
+        }
+
+        // cocokkan 10 band: tebakan awal dari interpolasi, lalu perbaiki berulang
+        const idx = f => 3 * Math.log(f / 20) / Math.LN2;
+        const g = FREQS.map(f => {
+            const x = clamp(idx(f), 0, N_BANDS - 1), i = Math.floor(x), k = x - i;
+            return want[i] + ((want[Math.min(N_BANDS - 1, i + 1)] - want[i]) * k);
+        });
+        const shape = FREQS.map(f0 => Array.from({ length: N_BANDS }, (_, b) => Math.max(0, peqDb(6, f0, Q, centre(b)) / 6)));
+        const resp = () => Array.from({ length: N_BANDS }, (_, b) =>
+            FREQS.reduce((t, f0, i) => t + peqDb(g[i], f0, Q, centre(b)), 0));
+        for (let it = 0; it < 80; it++) {
+            const r = resp();
+            for (let i = 0; i < FREQS.length; i++) {
+                let num = 0, den = 0;
+                for (let b = 0; b < N_BANDS; b++) {
+                    const h = wt[b] * shape[i][b];
+                    num += h * (want[b] - r[b]);
+                    den += h;
+                }
+                if (den > 1e-6) g[i] = clamp(g[i] + 0.7 * num / den, -MAX_DB, MAX_DB);
+            }
+        }
+        const gains = g.map(v => (Math.round(v * 2) / 2) || 0);
+        const fin = FREQS.map((f0, i) => i);
+        const rs = Array.from({ length: N_BANDS }, (_, b) =>
+            FREQS.reduce((t, f0, i) => t + peqDb(gains[i], f0, Q, centre(b)), 0));
+        let before = 0, after = 0, n = 0;
+        for (let b = 0; b < N_BANDS; b++) if (valid[b]) {
+            const tgt = (target === 1 ? bassBoost(centre(b)) : 0) - sm[b];
+            before += tgt * tgt; after += (tgt - rs[b]) * (tgt - rs[b]); n++;
+        }
+        return {
+            gains, ref, validCount: n, want, valid, fin,
+            rmsBefore: Math.sqrt(before / n), rmsAfter: Math.sqrt(after / n)
+        };
+    }
+    window.AutoEqMath = { compute, peqDb, centre, FREQS, Q };
+
+    // ---------------- alur di layar ----------------
+    const el = id => document.getElementById(id);
+    const btn = el("eqAuto"), undoBtn = el("eqAutoUndo");
+    if (!btn || !undoBtn) return;
+    const back = el("autoEqBack"), title = el("autoEqTitle"), text = el("autoEqText");
+    const targets = el("autoEqTargets"), barWrap = el("autoEqBarWrap"), bar = el("autoEqBar"), buttons = el("autoEqButtons");
+    let target = 0, undo = null, aborted = false, measuring = false, abortMsg = "";
+    try { target = localStorage.getItem("asAutoTarget") === "1" ? 1 : 0; } catch (e) {}
+
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const native = n => window.Android && Android[n];
+
+    function paintTargets() {
+        targets.querySelectorAll("button").forEach(b => b.classList.toggle("active", Number(b.dataset.t) === target));
+    }
+    targets.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+        target = Number(b.dataset.t);
+        try { localStorage.setItem("asAutoTarget", String(target)); } catch (e) {}
+        paintTargets();
+    }));
+
+    function show(opts) {
+        title.textContent = opts.title || "AUTO EQ";
+        text.textContent = opts.text || "";
+        targets.style.display = opts.targets ? "grid" : "none";
+        barWrap.style.display = opts.bar ? "block" : "none";
+        bar.style.width = "0%";
+        buttons.textContent = "";
+        (opts.buttons || []).forEach(b => {
+            const x = document.createElement("button");
+            x.type = "button"; x.textContent = b.label;
+            if (b.yes) x.className = "as-modal-yes";
+            x.onclick = b.on;
+            buttons.appendChild(x);
+        });
+        back.style.display = "flex";
+        paintTargets();
+    }
+    const close = () => { back.style.display = "none"; };
+    const setBar = p => { bar.style.width = Math.round(clamp(p, 0, 1) * 100) + "%"; };
+
+    function readSpec() {
+        if (!native("getSpectrum")) return null;
+        try {
+            const t = Android.getSpectrum();
+            if (!t) return null;
+            const a = t.split(",").map(Number);
+            return a.length === N_BANDS ? a.map(v => v / 10) : null;
+        } catch (e) { return null; }
+    }
+
+    async function collect(ms, t0, total, span) {
+        const acc = new Array(N_BANDS).fill(0);
+        let n = 0;
+        const start = performance.now();
+        while (performance.now() - start < ms) {
+            if (aborted) throw new Error("abort");
+            const v = readSpec();
+            if (v) { for (let b = 0; b < N_BANDS; b++) acc[b] += Math.pow(10, Math.max(-140, v[b]) / 10); n++; }
+            setBar((t0 + (performance.now() - start)) / total);
+            await sleep(100);
+        }
+        if (!n) throw new Error("kosong");
+        return acc.map(p => 10 * Math.log10(p / n + 1e-14));
+    }
+
+    const snapshotEq = () => JSON.parse(JSON.stringify(ASStore.snapshot().eq));
+
+    async function run() {
+        aborted = false; abortMsg = ""; measuring = true;
+        const before = snapshotEq();
+        let genOn = false, micOn = false;
+        const TOTAL = 12500;
+        try {
+            show({ title: "AUTO EQ", text: "Menyiapkan mikrofon…", bar: true, buttons: [{ label: "BATAL", on: cancel }] });
+            micOn = await new Promise(res => window.ASRtaCtl.acquire(res));
+            if (!micOn) throw new Error("mic");
+            if (native("setEqBypass")) Android.setEqBypass(true);   // ukur speaker + ruangan tanpa EQ
+
+            show({ title: "AUTO EQ", text: "Mengukur suasana ruangan. Jangan bersuara sebentar…", bar: true, buttons: [{ label: "BATAL", on: cancel }] });
+            const N = await collect(2000, 0, TOTAL);
+
+            if (!native("genStart") || !Android.genStart(1, 1000, LEVEL_DB, 2)) throw new Error("gen");
+            genOn = true;
+            show({ title: "AUTO EQ", text: "Memutar suara tes (pink noise). Diamkan HP di posisi dengar…", bar: true, buttons: [{ label: "BATAL", on: cancel }] });
+            await sleep(2000);
+            const L = await collect(8000, 4000, TOTAL);
+
+            Android.genStop(); genOn = false;
+            if (native("setEqBypass")) Android.setEqBypass(before.bypass);
+            window.ASRtaCtl.release(); micOn = false;
+
+            const peak = Math.max.apply(null, L);
+            if (peak > -3) throw new Error("keras");
+            const r = compute(L, N, target);
+            if (r.error) throw new Error("lemah");
+
+            const newBands = r.gains.map((gain, i) => ({ freq: FREQS[i], gain, q: Q }));
+            const eq = { bands: [newBands, newBands.map(p => Object.assign({}, p))], link: true, bypass: false };
+            ASStore.apply({ eq: eq });
+            undo = before;
+            undoBtn.disabled = false;
+
+            let big = 0;
+            r.gains.forEach((g, i) => { if (Math.abs(g) > Math.abs(r.gains[big])) big = i; });
+            const fmt = f => f >= 1000 ? (f / 1000) + " kHz" : f + " Hz";
+            let msg = "EQ sudah terisi otomatis dari hasil ukur.\n";
+            if (Math.abs(r.gains[big]) >= 0.5) msg += "Koreksi terbesar: " + (r.gains[big] > 0 ? "+" : "") + r.gains[big].toFixed(1) + " dB di " + fmt(FREQS[big]) + ".\n";
+            else msg += "Responsnya sudah cukup rata, koreksinya kecil.\n";
+            msg += "Penyimpangan ukur turun dari " + r.rmsBefore.toFixed(1) + " ke " + r.rmsAfter.toFixed(1) + " dB (rata-rata).\n";
+            if (r.validCount < 16) msg += "Catatan: banyak pita tertutup bising ruangan, hasilnya kurang akurat.\n";
+            msg += "Dengarkan, lalu KEMBALIKAN bila kurang cocok.";
+            show({ title: "AUTO EQ SELESAI", text: msg, buttons: [
+                { label: "KEMBALIKAN", on: () => { restore(); close(); } },
+                { label: "SELESAI", yes: true, on: close }
+            ] });
+        } catch (e) {
+            if (genOn && native("genStop")) Android.genStop();
+            if (native("setEqBypass")) Android.setEqBypass(before.bypass);
+            if (micOn) window.ASRtaCtl.release();
+            let why = "Pengukuran gagal.";
+            if (e.message === "abort") why = abortMsg || "Pengukuran dibatalkan. EQ tidak diubah.";
+            else if (e.message === "mic") why = "Mikrofon tidak bisa dipakai. Pastikan izin mikrofon diizinkan.";
+            else if (e.message === "gen") why = "Gagal memutar suara tes. Hentikan pemutar lain lalu coba lagi.";
+            else if (e.message === "keras") why = "Suara terlalu keras sampai mikrofon terpotong. Turunkan volume HP lalu ulangi.";
+            else if (e.message === "lemah") why = "Suara tes tidak cukup jelas tertangkap. Naikkan volume HP atau cari tempat yang lebih tenang, lalu ulangi.";
+            else if (e.message === "kosong") why = "Tidak ada data dari mikrofon.";
+            show({ title: "AUTO EQ", text: why, buttons: [
+                { label: "TUTUP", on: close },
+                { label: "ULANGI", yes: true, on: intro }
+            ] });
+        } finally {
+            measuring = false;
+        }
+    }
+
+    function cancel() { aborted = true; }
+
+    function restore() {
+        if (!undo) return;
+        ASStore.apply({ eq: undo });
+        undo = null;
+        undoBtn.disabled = true;
+    }
+
+    function intro() {
+        show({
+            title: "AUTO EQ",
+            text: "Aplikasi akan memutar suara tes (pink noise) sekitar 10 detik, merekamnya lewat mikrofon HP, lalu mengisi EQ 10 band otomatis.\n\n" +
+                  "• Taruh HP di posisi dengar, layar menghadap speaker.\n" +
+                  "• Atur volume seperti biasa, jangan terlalu keras.\n" +
+                  "• Ruangan harus tenang selama pengukuran.\n" +
+                  "• Koreksi dibatasi ±6 dB. Mikrofon HP tidak terkalibrasi.",
+            targets: true,
+            buttons: [{ label: "BATAL", on: close }, { label: "MULAI", yes: true, on: run }]
+        });
+    }
+
+    window.ASRtaCtl.onLost = () => {
+        if (measuring) { aborted = true; abortMsg = "Pengukuran dihentikan karena mikrofon terputus (aplikasi pindah ke latar belakang). EQ tidak diubah."; }
+    };
+    btn.addEventListener("click", intro);
+    undoBtn.addEventListener("click", () => asConfirm("Kembalikan EQ ke kondisi sebelum Auto EQ?", restore));
+})();
+// ===== END AUTO EQ =====
 
 // ===== GENERATOR TES =====
 (() => {
