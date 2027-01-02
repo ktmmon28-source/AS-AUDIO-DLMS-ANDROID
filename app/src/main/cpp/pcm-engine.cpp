@@ -351,6 +351,26 @@ public:
         mEqBypass.store(bypass);
     }
 
+    // Koefisien FIR baru (simetris = linear-phase). Bank kedua diisi dulu lalu ditukar,
+    // jadi thread audio tidak pernah membaca koefisien setengah jadi.
+    void setFir(const float* coef, int count) {
+        std::lock_guard<std::mutex> lock(mFirMutex);
+        const int cur = mFirBank.load(std::memory_order_relaxed);
+        const int next = 1 - cur;
+        int taps = 0;
+        if (coef != nullptr && count > 0) {
+            const int n = std::min(count, kFirMax);
+            taps = (n + 7) & ~7;           // kelipatan 8, sisanya nol
+            for (int i = 0; i < taps; ++i) mFirCoef[next][i] = i < n ? coef[i] : 0.0f;
+        }
+        mFirBankTaps[next] = taps;
+        mFirBank.store(next, std::memory_order_release);
+    }
+
+    void setFirEnabled(bool enabled) {
+        mFirOn.store(enabled, std::memory_order_relaxed);
+    }
+
     // Stream terputus (ganti rute audio, Bluetooth, fokus audio, dll):
     // buka ulang tanpa menghapus isi antrian.
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result) override {
@@ -761,6 +781,13 @@ float rightLevel() const {
         mDynamics.prepare();
         const uint64_t rtaW = mRtaWrite.load(std::memory_order_relaxed);
 
+        const int firBank = mFirBank.load(std::memory_order_acquire);
+        const int firTaps = mFirBankTaps[firBank];
+        const float* firCoef = mFirCoef[firBank].data();
+        const float firTargetMix =
+                (mFirOn.load(std::memory_order_relaxed) && firTaps > 0) ? 1.0f : 0.0f;
+        mFirStep = 1.0f / std::max(1.0f, 0.01f * mSampleRate);   // crossfade 10 ms
+
         for (int32_t i = 0; i < framesToRead; ++i) {
             const uint64_t index = (readFrame + i) & kMask;
 
@@ -801,6 +828,12 @@ float rightLevel() const {
                 sampleL = mEq[0][b].process(sampleL);
                 sampleR = mEq[1][b].process(sampleR);
             }
+
+            // FIR linear-phase (koreksi hasil ukur), crossfade saat on/off
+            if (firTargetMix > mFirMix) mFirMix = std::min(firTargetMix, mFirMix + mFirStep);
+            else if (firTargetMix < mFirMix) mFirMix = std::max(firTargetMix, mFirMix - mFirStep);
+            sampleL = processFir(0, sampleL, firCoef, firTaps);
+            sampleR = processFir(1, sampleR, firCoef, firTaps);
 
             sampleL = processXo(0, sampleL);
             sampleR = processXo(1, sampleR);
@@ -1007,6 +1040,43 @@ private:
     std::array<std::array<EqTarget, kEqBands>, 2> mEqTarget;
     std::array<std::array<PeakingFilter, kEqBands>, 2> mEq;
     std::atomic<bool> mEqBypass{false};
+
+    // ---- FIR linear-phase ----
+    static constexpr int kFirMax = 2048;   // tap maksimum (kelipatan 8)
+    struct FirChannel {
+        std::array<float, kFirMax * 2> hist{};   // dua kali panjang: bacaan selalu berurutan
+        int pos = 0;
+    };
+    std::array<FirChannel, 2> mFir;
+    std::array<std::array<float, kFirMax>, 2> mFirCoef{};
+    std::array<int, 2> mFirBankTaps{{0, 0}};
+    std::atomic<int> mFirBank{0};
+    std::atomic<bool> mFirOn{false};
+    std::mutex mFirMutex;
+    float mFirMix = 0.0f;
+    float mFirStep = 0.0f;
+
+    static float firDot(const float* c, const float* h, int taps) {
+        float a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+        for (int i = 0; i < taps; i += 8) {
+            a0 += c[i] * h[i];         a1 += c[i + 1] * h[i + 1];
+            a2 += c[i + 2] * h[i + 2]; a3 += c[i + 3] * h[i + 3];
+            a4 += c[i + 4] * h[i + 4]; a5 += c[i + 5] * h[i + 5];
+            a6 += c[i + 6] * h[i + 6]; a7 += c[i + 7] * h[i + 7];
+        }
+        return ((a0 + a4) + (a1 + a5)) + ((a2 + a6) + (a3 + a7));
+    }
+
+    float processFir(int ch, float x, const float* coef, int taps) {
+        FirChannel& f = mFir[ch];
+        f.pos = (f.pos == 0) ? kFirMax - 1 : f.pos - 1;
+        f.hist[f.pos] = x;
+        f.hist[f.pos + kFirMax] = x;
+        if (taps <= 0 || mFirMix <= 0.0f) return x;
+        const float wet = firDot(coef, &f.hist[f.pos], taps);
+        return mFirMix >= 1.0f ? wet : x + (wet - x) * mFirMix;
+    }
+
     float mSampleRate = 48000.0f;
     float mEqSmoothing = 1.0f;
 
@@ -1385,6 +1455,26 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_com_asaudio_dlms_NativeDsp_genState(JNIEnv*, jobject) {
     return gPcmEngine.genState();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setFir(JNIEnv* env, jobject, jfloatArray coeffs) {
+    if (coeffs == nullptr) {
+        gPcmEngine.setFir(nullptr, 0);
+        return;
+    }
+    const jsize length = env->GetArrayLength(coeffs);
+    jfloat* data = env->GetFloatArrayElements(coeffs, nullptr);
+    if (data == nullptr) return;
+    gPcmEngine.setFir(data, static_cast<int>(length));
+    env->ReleaseFloatArrayElements(coeffs, data, JNI_ABORT);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_asaudio_dlms_NativeDsp_setFirEnabled(JNIEnv*, jobject, jboolean enabled) {
+    gPcmEngine.setFirEnabled(enabled == JNI_TRUE);
 }
 
 extern "C"
