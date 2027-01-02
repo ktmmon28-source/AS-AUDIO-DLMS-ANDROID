@@ -1,6 +1,9 @@
-## AS AUDIO DLMS 1.5
+## AS AUDIO DLMS 1.5.1
 
 Pengolah audio digital stereo untuk Android: EQ 10 band, crossover, dynamics, output, preset, pemutar MP3 dan tab YouTube dengan DSP.
+
+### Baru di 1.5.1
+- Suara YouTube tidak lagi putus sebentar saat pindah ke aplikasi lain atau saat layar dimatikan
 
 ### Baru di 1.5
 - AUTO FIR: tombol di layar EQ. Mengukur lewat mikrofon seperti Auto EQ, lalu membuat filter FIR 1024 tap fase linear dari hasil ukur (lebih halus dari EQ biasa, tanpa pergeseran fase)
