@@ -345,4 +345,9 @@ private class KeepAliveWebView(context: Context) : WebView(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         if (visibility == View.VISIBLE) super.onWindowVisibilityChanged(View.VISIBLE)
     }
+
+    // Layar mati tidak boleh membuat Chromium menganggap halaman tersembunyi
+    override fun onScreenStateChanged(screenState: Int) {
+        if (screenState == View.SCREEN_STATE_ON) super.onScreenStateChanged(screenState)
+    }
 }
