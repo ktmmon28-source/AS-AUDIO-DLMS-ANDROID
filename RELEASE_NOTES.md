@@ -1,6 +1,14 @@
-## AS AUDIO DLMS 1.4.1
+## AS AUDIO DLMS 1.5
 
 Pengolah audio digital stereo untuk Android: EQ 10 band, crossover, dynamics, output, preset, pemutar MP3 dan tab YouTube dengan DSP.
+
+### Baru di 1.5
+- AUTO FIR: tombol di layar EQ. Mengukur lewat mikrofon seperti Auto EQ, lalu membuat filter FIR 1024 tap fase linear dari hasil ukur (lebih halus dari EQ biasa, tanpa pergeseran fase)
+- Tombol FIR : ON/OFF untuk membandingkan sebelum dan sesudah, kurva FIR tampil sebagai garis putih di grafik EQ
+- EQ otomatis diratakan saat Auto FIR dipakai supaya koreksi tidak ganda; Auto EQ mematikan FIR untuk alasan yang sama
+- KEMBALIKAN mengembalikan EQ dan FIR sekaligus
+- Latensi FIR sekitar 10,7 ms (dirancang untuk 48 kHz), beban CPU sangat kecil
+- FIR ikut tersimpan di preset; preset lama tanpa FIR tetap bisa dimuat
 
 ### Baru di 1.4.1
 - Auto EQ lebih hati-hati di treble: koreksi di atas 2 kHz dibatasi makin kecil (sampai sekitar ±2,5 dB di 8 kHz), supaya suara tidak jadi mendem
