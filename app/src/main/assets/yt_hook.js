@@ -2,6 +2,25 @@
     if (window.__asHook) return;
     window.__asHook = true;
 
+    // Halaman selalu dianggap terlihat: YouTube menjeda video sendiri begitu
+    // halaman "tersembunyi" (pindah aplikasi / layar mati). Tanpa jeda itu,
+    // suara tidak putus sama sekali.
+    try {
+        var vis = function (o, k, val) {
+            try { Object.defineProperty(o, k, { get: function () { return val; }, configurable: true }); } catch (e) {}
+        };
+        vis(document, "hidden", false);
+        vis(document, "webkitHidden", false);
+        vis(document, "visibilityState", "visible");
+        vis(document, "webkitVisibilityState", "visible");
+        var eat = function (e) { try { e.stopImmediatePropagation(); } catch (x) {} };
+        document.addEventListener("visibilitychange", eat, true);
+        document.addEventListener("webkitvisibilitychange", eat, true);
+        window.addEventListener("visibilitychange", eat, true);
+        window.addEventListener("pagehide", eat, true);
+        window.addEventListener("freeze", eat, true);
+    } catch (e) {}
+
     var ctx = null, proc = null, mute = null, src = null, tapped = null;
     var dsp = false, initializing = false;
 
@@ -120,7 +139,7 @@
                 if (bg && !userPaused && v.paused && !v.ended) {
                     try { v.play(); info("video dilanjutkan otomatis"); } catch (e) {}
                 }
-            }, 250);
+            }, 30);
         }
     }
 
