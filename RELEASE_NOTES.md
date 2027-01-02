@@ -1,6 +1,13 @@
-## AS AUDIO DLMS 1.4
+## AS AUDIO DLMS 1.4.1
 
 Pengolah audio digital stereo untuk Android: EQ 10 band, crossover, dynamics, output, preset, pemutar MP3 dan tab YouTube dengan DSP.
+
+### Baru di 1.4.1
+- Auto EQ lebih hati-hati di treble: koreksi di atas 2 kHz dibatasi makin kecil (sampai sekitar ±2,5 dB di 8 kHz), supaya suara tidak jadi mendem
+- Pita di atas 8 kHz tidak dipakai mengukur (mikrofon HP paling tidak andal di sana)
+- Volume otomatis dinaikkan sampai +2 dB bila hasil koreksi lebih banyak memotong
+- Target baru TERANG (treble naik pelan), selain DATAR dan BASS +
+- Penghalusan hasil ukur lebih lebar supaya tidak mengejar lembah sempit
 
 ### Baru di 1.4
 - AUTO EQ: satu tombol di layar EQ. Aplikasi memutar pink noise, merekam lewat mikrofon HP, menghitung koreksi, lalu mengisi EQ 10 band
