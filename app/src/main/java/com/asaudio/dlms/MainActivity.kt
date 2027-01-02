@@ -595,6 +595,27 @@ fun micStop() {
     MicMeter.stop()
 }
 
+  // FIR: koefisien dikirim sebagai teks dipisah koma; teks kosong = hapus FIR
+  @JavascriptInterface
+fun setFir(csv: String?) {
+    if (csv.isNullOrBlank()) {
+        NativeDsp.setFir(null)
+        return
+    }
+    val parts = csv.split(',')
+    val count = minOf(parts.size, 2048)
+    val taps = FloatArray(count)
+    for (i in 0 until count) {
+        taps[i] = parts[i].trim().toFloatOrNull() ?: 0f
+    }
+    NativeDsp.setFir(taps)
+}
+
+  @JavascriptInterface
+fun setFirEnabled(enabled: Boolean) {
+    NativeDsp.setFirEnabled(enabled)
+}
+
   @JavascriptInterface
 fun rtaSource(source: Int) {
     NativeDsp.setRtaSource(source)
