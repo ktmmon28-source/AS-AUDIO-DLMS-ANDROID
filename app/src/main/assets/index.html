@@ -832,7 +832,7 @@ input[type=range] { accent-color: var(--red2); }
 .as-modal-yes { background: var(--red); border-color: var(--red2); color: #fff; }
 .auto-title { font-size: 12px; letter-spacing: 2px; color: var(--mut); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 .auto-title::before { content: ""; width: 4px; height: 14px; background: var(--red); border-radius: 2px; box-shadow: 0 0 8px var(--red); }
-.auto-targets { grid-template-columns: 1fr 1fr; margin: 0 0 14px; }
+.auto-targets { grid-template-columns: 1fr 1fr 1fr; margin: 0 0 14px; }
 .auto-bar { height: 8px; background: #0a0a0c; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 2px 0 16px; }
 .auto-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--red), var(--red2)); transition: width .15s linear; }
 button:disabled { opacity: .38; }
@@ -917,7 +917,7 @@ button:disabled { opacity: .38; }
 })();
 </script>
 <div class="topbar" id="topbar">
-    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.4</small></div>
+    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.4.1</small></div>
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
@@ -1316,8 +1316,9 @@ button:disabled { opacity: .38; }
         <div class="auto-title" id="autoEqTitle">AUTO EQ</div>
         <div class="as-modal-text" id="autoEqText"></div>
         <div class="eq-row auto-targets" id="autoEqTargets">
-            <button type="button" data-t="0">TARGET : DATAR</button>
-            <button type="button" data-t="1">TARGET : BASS +</button>
+            <button type="button" data-t="0">DATAR</button>
+            <button type="button" data-t="1">BASS +</button>
+            <button type="button" data-t="2">TERANG</button>
         </div>
         <div class="auto-bar" id="autoEqBarWrap"><i id="autoEqBar"></i></div>
         <div class="as-modal-row" id="autoEqButtons"></div>
@@ -2465,6 +2466,8 @@ const ASGraph = (() => {
     const N_BANDS = 31;                                   // pita RTA 1/3 oktaf, pusat 20 * 2^(b/3)
     const FREQS = [32, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 12000];
     const Q = 1.4, MAX_DB = 6, LEVEL_DB = -28;
+    // batas koreksi makin kecil di treble: mikrofon HP dan arah speaker paling tidak andal di sana
+    const maxDb = f => f <= 2000 ? MAX_DB : Math.max(2.5, MAX_DB - 1.75 * Math.log2(f / 2000));
     const centre = b => 20 * Math.pow(2, b / 3);
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -2480,13 +2483,15 @@ const ASGraph = (() => {
     }
 
     const bassBoost = f => f <= 80 ? 4 : f >= 250 ? 0 : 4 * (1 - Math.log(f / 80) / Math.log(250 / 80));
+    // target: 0 = datar, 1 = bass +, 2 = terang (treble naik pelan sampai +3 dB di 8 kHz)
+    const targetDb = (f, mode) => mode === 1 ? bassBoost(f) : mode === 2 ? Math.min(3, Math.max(0, Math.log2(f / 1000))) : 0;
 
     // L = level sinyal per pita (dBFS), N = level ruangan tanpa sinyal, target 0 = datar, 1 = bass +
     function compute(L, N, target) {
         const valid = [];
         for (let b = 0; b < N_BANDS; b++) {
             const f = centre(b);
-            valid[b] = f >= 62 && f <= 10100 && L[b] > -110 && (L[b] - N[b]) >= 8;
+            valid[b] = f >= 62 && f <= 8200 && L[b] > -110 && (L[b] - N[b]) >= 8;
         }
         let sum = 0, cnt = 0;
         for (let b = 0; b < N_BANDS; b++) {
@@ -2501,7 +2506,7 @@ const ASGraph = (() => {
         for (let b = 0; b < N_BANDS; b++) {
             if (!valid[b]) { sm[b] = null; continue; }
             let t = 0, w = 0;
-            [[-1, 1], [0, 2], [1, 1]].forEach(([d, k]) => {
+            [[-2, 1], [-1, 2], [0, 3], [1, 2], [2, 1]].forEach(([d, k]) => {
                 const i = b + d;
                 if (i >= 0 && i < N_BANDS && valid[i]) { t += k * (L[i] - ref); w += k; }
             });
@@ -2513,7 +2518,7 @@ const ASGraph = (() => {
         let lo = -1, hi = -1;
         for (let b = 0; b < N_BANDS; b++) if (valid[b]) { if (lo < 0) lo = b; hi = b; }
         for (let b = 0; b < N_BANDS; b++) {
-            if (valid[b]) { want[b] = clamp(bassBoost(centre(b)) * (target === 1 ? 1 : 0) - sm[b], -MAX_DB, MAX_DB); wt[b] = 1; }
+            if (valid[b]) { const f = centre(b); want[b] = clamp(targetDb(f, target) - sm[b], -maxDb(f), maxDb(f)); wt[b] = 1; }
         }
         for (let b = 0; b < N_BANDS; b++) {
             if (valid[b]) continue;
@@ -2530,6 +2535,7 @@ const ASGraph = (() => {
 
         // cocokkan 10 band: tebakan awal dari interpolasi, lalu perbaiki berulang
         const idx = f => 3 * Math.log(f / 20) / Math.LN2;
+        const lim = FREQS.map(maxDb);
         const g = FREQS.map(f => {
             const x = clamp(idx(f), 0, N_BANDS - 1), i = Math.floor(x), k = x - i;
             return want[i] + ((want[Math.min(N_BANDS - 1, i + 1)] - want[i]) * k);
@@ -2546,20 +2552,25 @@ const ASGraph = (() => {
                     num += h * (want[b] - r[b]);
                     den += h;
                 }
-                if (den > 1e-6) g[i] = clamp(g[i] + 0.7 * num / den, -MAX_DB, MAX_DB);
+                if (den > 1e-6) g[i] = clamp(g[i] + 0.7 * num / den, -lim[i], lim[i]);
             }
         }
-        const gains = g.map(v => (Math.round(v * 2) / 2) || 0);
+        // volume: kalau hasilnya lebih banyak memotong daripada menaikkan, naikkan semua sedikit
+        // (maksimal +2 dB) supaya suara tidak terasa mengecil
+        let mSum = 0, mCnt = 0;
+        FREQS.forEach((f0, i) => { if (f0 >= 100 && f0 <= 5000) { mSum += g[i]; mCnt++; } });
+        const makeup = clamp(-(mSum / mCnt), 0, 2);
+        const gains = g.map((v, i) => (Math.round(clamp(v + makeup, -lim[i], lim[i]) * 2) / 2) || 0);
         const fin = FREQS.map((f0, i) => i);
         const rs = Array.from({ length: N_BANDS }, (_, b) =>
             FREQS.reduce((t, f0, i) => t + peqDb(gains[i], f0, Q, centre(b)), 0));
         let before = 0, after = 0, n = 0;
         for (let b = 0; b < N_BANDS; b++) if (valid[b]) {
-            const tgt = (target === 1 ? bassBoost(centre(b)) : 0) - sm[b];
+            const tgt = targetDb(centre(b), target) - sm[b];
             before += tgt * tgt; after += (tgt - rs[b]) * (tgt - rs[b]); n++;
         }
         return {
-            gains, ref, validCount: n, want, valid, fin,
+            gains, ref, validCount: n, want, valid, fin, makeup,
             rmsBefore: Math.sqrt(before / n), rmsAfter: Math.sqrt(after / n)
         };
     }
@@ -2572,7 +2583,7 @@ const ASGraph = (() => {
     const back = el("autoEqBack"), title = el("autoEqTitle"), text = el("autoEqText");
     const targets = el("autoEqTargets"), barWrap = el("autoEqBarWrap"), bar = el("autoEqBar"), buttons = el("autoEqButtons");
     let target = 0, undo = null, aborted = false, measuring = false, abortMsg = "";
-    try { target = localStorage.getItem("asAutoTarget") === "1" ? 1 : 0; } catch (e) {}
+    try { const t = Number(localStorage.getItem("asAutoTarget")); target = t === 1 || t === 2 ? t : 0; } catch (e) {}
 
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const native = n => window.Android && Android[n];
@@ -2674,6 +2685,7 @@ const ASGraph = (() => {
             let msg = "EQ sudah terisi otomatis dari hasil ukur.\n";
             if (Math.abs(r.gains[big]) >= 0.5) msg += "Koreksi terbesar: " + (r.gains[big] > 0 ? "+" : "") + r.gains[big].toFixed(1) + " dB di " + fmt(FREQS[big]) + ".\n";
             else msg += "Responsnya sudah cukup rata, koreksinya kecil.\n";
+            if (r.makeup >= 0.5) msg += "Volume dinaikkan " + r.makeup.toFixed(1) + " dB supaya suara tidak mengecil.\n";
             msg += "Penyimpangan ukur turun dari " + r.rmsBefore.toFixed(1) + " ke " + r.rmsAfter.toFixed(1) + " dB (rata-rata).\n";
             if (r.validCount < 16) msg += "Catatan: banyak pita tertutup bising ruangan, hasilnya kurang akurat.\n";
             msg += "Dengarkan, lalu KEMBALIKAN bila kurang cocok.";
@@ -2717,7 +2729,8 @@ const ASGraph = (() => {
                   "• Taruh HP di posisi dengar, layar menghadap speaker.\n" +
                   "• Atur volume seperti biasa, jangan terlalu keras.\n" +
                   "• Ruangan harus tenang selama pengukuran.\n" +
-                  "• Koreksi dibatasi ±6 dB. Mikrofon HP tidak terkalibrasi.",
+                  "• Koreksi dibatasi ±6 dB (di treble lebih kecil). Mikrofon HP tidak terkalibrasi.\n\n" +
+                  "Target kurva: DATAR rata, BASS + bass sedikit lebih kuat, TERANG treble sedikit naik.",
             targets: true,
             buttons: [{ label: "BATAL", on: close }, { label: "MULAI", yes: true, on: run }]
         });
