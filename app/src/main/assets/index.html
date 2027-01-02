@@ -917,7 +917,7 @@ button:disabled { opacity: .38; }
 })();
 </script>
 <div class="topbar" id="topbar">
-    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.4.1</small></div>
+    <div class="tb-brand"><b>AS AUDIO</b><small>DLMS · v1.5</small></div>
     <div class="tb-meters">
         <div class="tb-track"><div class="tb-bar" id="tbL"></div></div>
         <div class="tb-track"><div class="tb-bar" id="tbR"></div></div>
@@ -1120,6 +1120,11 @@ button:disabled { opacity: .38; }
             <button type="button" id="eqAuto">AUTO EQ</button>
             <button type="button" id="eqAutoUndo" disabled>KEMBALIKAN</button>
         </div>
+        <div class="eq-row eq-actions">
+            <button type="button" id="eqAutoFir">AUTO FIR</button>
+            <button type="button" id="firToggle">FIR : OFF</button>
+        </div>
+        <div class="graph-hint" id="firNote" style="display:none;text-align:left"></div>
         <div class="graph-hint" id="eqRtaNote" style="display:none;text-align:left">Mode MIKROFON: memakai mikrofon HP yang tidak terkalibrasi, jadi hasilnya untuk membandingkan sebelum dan sesudah, bukan angka mutlak. Dekatkan HP ke posisi dengar dan jangan terlalu dekat speaker. Mikrofon mati otomatis saat kamu keluar dari layar EQ.</div>
     </div>
 </div>
@@ -1905,7 +1910,7 @@ const ASStore = (() => {
     const LAST = "asaudio.last.v1";
     const PRESETS = "asaudio.presets.v1";
     // urutan penerapan: pengaman (xover, limiter) dulu, volume paling akhir
-    const ORDER = ["xover", "output", "dynamics", "eq", "input"];
+    const ORDER = ["xover", "output", "dynamics", "eq", "fir", "input"];
     const modules = {};
     let ready = false;
     let timer = null;
@@ -2461,6 +2466,124 @@ const ASGraph = (() => {
     sync();
 })();
 
+// ===== FIR linear-phase: dirancang dari kurva koreksi hasil ukur =====
+(() => {
+    const TAPS = 1024, FS = 48000, NB = 31;
+    const el = id => document.getElementById(id);
+    const cosT = new Float64Array(TAPS);
+    for (let i = 0; i < TAPS; i++) cosT[i] = Math.cos(2 * Math.PI * i / TAPS);
+    const centre = b => 20 * Math.pow(2, b / 3);
+
+    function interp(curve, f) {
+        const x = 3 * Math.log2(Math.max(f, 1) / 20);
+        if (x <= 0) return curve[0];
+        if (x >= NB - 1) return curve[NB - 1];
+        const i = Math.floor(x), t = x - i;
+        return curve[i] + (curve[i + 1] - curve[i]) * t;
+    }
+
+    // sampling frekuensi -> respons impuls simetris (fase linear), lalu jendela Hann
+    function design(curve) {
+        const half = TAPS / 2;
+        const M = new Float64Array(half + 1);
+        for (let k = 0; k <= half; k++) M[k] = Math.pow(10, interp(curve, k * FS / TAPS) / 20);
+        const h = new Float64Array(TAPS);
+        for (let m = 0; m < TAPS; m++) {
+            const n = (m + half) % TAPS;
+            let acc = M[0];
+            for (let k = 1; k < half; k++) acc += 2 * M[k] * cosT[(k * n) % TAPS];
+            acc += M[half] * cosT[(half * n) % TAPS];
+            h[m] = acc / TAPS * (0.5 + 0.5 * Math.cos(2 * Math.PI * (m - half) / TAPS));
+        }
+        return h;
+    }
+
+    function magDb(h, f) {
+        const w = 2 * Math.PI * f / FS;
+        let re = 0, im = 0;
+        for (let n = 0; n < h.length; n++) { re += h[n] * Math.cos(w * n); im -= h[n] * Math.sin(w * n); }
+        return 20 * Math.log10(Math.sqrt(re * re + im * im) + 1e-12);
+    }
+
+    let on = false, curve = null, taps = null, table = null;
+    const GRID = 160;
+    const gridF = i => 20 * Math.pow(1000, i / (GRID - 1));
+
+    function rebuild() {
+        if (!curve) { taps = null; table = null; return; }
+        taps = design(curve);
+        table = new Float64Array(GRID);
+        for (let i = 0; i < GRID; i++) table[i] = magDb(taps, gridF(i));
+    }
+    function dbAt(f) {
+        if (!table) return 0;
+        const x = clamp(Math.log(f / 20) / Math.log(1000) * (GRID - 1), 0, GRID - 1);
+        const i = Math.min(GRID - 2, Math.floor(x)), t = x - i;
+        return table[i] + (table[i + 1] - table[i]) * t;
+    }
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    const hasNative = n => window.Android && typeof Android[n] === "function";
+    function sendTaps() {
+        if (!hasNative("setFir")) return;
+        Android.setFir(taps ? Array.from(taps, v => v.toFixed(7)).join(",") : "");
+    }
+    function sendOn() { if (hasNative("setFirEnabled")) Android.setFirEnabled(on && !!taps); }
+    function redraw() { if (typeof window.drawEqGraph === "function") window.drawEqGraph(); }
+
+    const toggle = el("firToggle"), note = el("firNote");
+    function paint() {
+        const active = on && !!taps;
+        if (toggle) {
+            toggle.textContent = active ? "FIR : ON" : "FIR : OFF";
+            toggle.classList.toggle("active", active);
+        }
+        if (note) {
+            note.style.display = active ? "block" : "none";
+            note.textContent = "FIR aktif: " + TAPS + " tap, fase linear, latensi " +
+                ((TAPS / 2) / FS * 1000).toFixed(1) + " ms. Garis putih di grafik = respons FIR.";
+        }
+    }
+
+    function setCurve(c, enable) {
+        curve = c ? c.map(v => Math.round(clamp(v, -12, 12) * 10) / 10) : null;
+        on = !!curve && !!enable;
+        rebuild(); sendTaps(); sendOn(); paint(); redraw();
+    }
+
+    if (toggle) toggle.addEventListener("click", () => {
+        if (!curve) {
+            const st = el("status");
+            if (st) st.textContent = "Belum ada FIR. Jalankan AUTO FIR dulu.";
+            return;
+        }
+        on = !on; sendOn(); paint(); redraw();
+    });
+
+    ASStore.register("fir", {
+        get: () => ({ on: on && !!curve, curve: curve ? curve.slice() : null }),
+        set: d => {
+            const c = Array.isArray(d.curve) && d.curve.length === NB
+                ? d.curve.map(v => ASStore.num(v, -12, 12, 0)) : null;
+            curve = c;
+            on = ASStore.bool(d.on, false) && !!c;
+            rebuild(); sendTaps(); sendOn(); paint(); redraw();
+        }
+    });
+
+    window.ASFir = {
+        TAPS, FS, centre, design, magDb,
+        isOn: () => on && !!taps,
+        db: dbAt,
+        setCurve,
+        suspend: () => { if (hasNative("setFirEnabled")) Android.setFirEnabled(false); },
+        resume: sendOn,
+        latencyMs: () => (TAPS / 2) / FS * 1000
+    };
+    paint();
+})();
+// ===== END FIR =====
+
 // ===== AUTO EQ: ukur dengan mikrofon, hitung koreksi, isi EQ 10 band =====
 (() => {
     const N_BANDS = 31;                                   // pita RTA 1/3 oktaf, pusat 20 * 2^(b/3)
@@ -2487,7 +2610,8 @@ const ASGraph = (() => {
     const targetDb = (f, mode) => mode === 1 ? bassBoost(f) : mode === 2 ? Math.min(3, Math.max(0, Math.log2(f / 1000))) : 0;
 
     // L = level sinyal per pita (dBFS), N = level ruangan tanpa sinyal, target 0 = datar, 1 = bass +
-    function compute(L, N, target) {
+    function compute(L, N, target, opts) {
+        const fine = !!(opts && opts.fine);
         const valid = [];
         for (let b = 0; b < N_BANDS; b++) {
             const f = centre(b);
@@ -2506,7 +2630,7 @@ const ASGraph = (() => {
         for (let b = 0; b < N_BANDS; b++) {
             if (!valid[b]) { sm[b] = null; continue; }
             let t = 0, w = 0;
-            [[-2, 1], [-1, 2], [0, 3], [1, 2], [2, 1]].forEach(([d, k]) => {
+            (fine ? [[-1, 1], [0, 2], [1, 1]] : [[-2, 1], [-1, 2], [0, 3], [1, 2], [2, 1]]).forEach(([d, k]) => {
                 const i = b + d;
                 if (i >= 0 && i < N_BANDS && valid[i]) { t += k * (L[i] - ref); w += k; }
             });
@@ -2574,7 +2698,7 @@ const ASGraph = (() => {
             rmsBefore: Math.sqrt(before / n), rmsAfter: Math.sqrt(after / n)
         };
     }
-    window.AutoEqMath = { compute, peqDb, centre, FREQS, Q };
+    window.AutoEqMath = { compute, peqDb, centre, FREQS, Q, maxDb, targetDb };
 
     // ---------------- alur di layar ----------------
     const el = id => document.getElementById(id);
@@ -2642,11 +2766,16 @@ const ASGraph = (() => {
         return acc.map(p => 10 * Math.log10(p / n + 1e-14));
     }
 
-    const snapshotEq = () => JSON.parse(JSON.stringify(ASStore.snapshot().eq));
+    const snapshotEq = () => {
+        const snap = ASStore.snapshot();
+        return JSON.parse(JSON.stringify({ eq: snap.eq, fir: snap.fir }));
+    };
 
-    async function run() {
+    async function run(mode) {
+        mode = mode === "fir" ? "fir" : "eq";
         aborted = false; abortMsg = ""; measuring = true;
         const before = snapshotEq();
+        const beforeEq = before.eq;
         let genOn = false, micOn = false;
         const TOTAL = 12500;
         try {
@@ -2654,6 +2783,7 @@ const ASGraph = (() => {
             micOn = await new Promise(res => window.ASRtaCtl.acquire(res));
             if (!micOn) throw new Error("mic");
             if (native("setEqBypass")) Android.setEqBypass(true);   // ukur speaker + ruangan tanpa EQ
+            if (window.ASFir) window.ASFir.suspend();               // dan tanpa FIR
 
             show({ title: "AUTO EQ", text: "Mengukur suasana ruangan. Jangan bersuara sebentar…", bar: true, buttons: [{ label: "BATAL", on: cancel }] });
             const N = await collect(2000, 0, TOTAL);
@@ -2665,24 +2795,66 @@ const ASGraph = (() => {
             const L = await collect(8000, 4000, TOTAL);
 
             Android.genStop(); genOn = false;
-            if (native("setEqBypass")) Android.setEqBypass(before.bypass);
+            if (native("setEqBypass")) Android.setEqBypass(beforeEq.bypass);
+            if (window.ASFir) window.ASFir.resume();
             window.ASRtaCtl.release(); micOn = false;
 
             const peak = Math.max.apply(null, L);
             if (peak > -3) throw new Error("keras");
+            const fmt = f => f >= 1000 ? (f / 1000) + " kHz" : f + " Hz";
+            let msg;
+            if (mode === "fir") {
+                const r = compute(L, N, target, { fine: true });
+                if (r.error) throw new Error("lemah");
+                // kurva koreksi per pita, volume dikompensasi sampai +2 dB bila banyak memotong
+                let mSum = 0, mCnt = 0;
+                r.want.forEach((v, b) => { const f = centre(b); if (f >= 100 && f <= 5000) { mSum += v; mCnt++; } });
+                const makeup = clamp(-(mSum / mCnt), 0, 2);
+                const curve = r.want.map((v, b) => clamp(v + makeup, -maxDb(centre(b)), maxDb(centre(b))));
+                // EQ diratakan supaya koreksi tidak ganda
+                const flatEq = JSON.parse(JSON.stringify(beforeEq));
+                flatEq.bands.forEach(list => list.forEach(p => { p.gain = 0; }));
+                flatEq.bypass = false;
+                ASStore.apply({ eq: flatEq });
+                window.ASFir.setCurve(curve, true);
+                undo = before;
+                undoBtn.disabled = false;
+
+                let sq0 = 0, sq1 = 0, n = 0, big = 0;
+                curve.forEach((v, b) => { if (Math.abs(v) > Math.abs(curve[big])) big = b; });
+                r.valid.forEach((ok, b) => {
+                    if (!ok) return;
+                    const resid = curve[b] - window.ASFir.db(centre(b));
+                    sq0 += curve[b] * curve[b]; sq1 += resid * resid; n++;
+                });
+                msg = "FIR sudah dibuat dari hasil ukur dan diaktifkan (" + window.ASFir.TAPS + " tap, fase linear, latensi " +
+                      window.ASFir.latencyMs().toFixed(1) + " ms).\nEQ diratakan supaya koreksi tidak ganda.\n";
+                if (Math.abs(curve[big]) >= 0.5) msg += "Koreksi terbesar: " + (curve[big] > 0 ? "+" : "") + curve[big].toFixed(1) + " dB di " + fmt(Math.round(centre(big))) + ".\n";
+                else msg += "Responsnya sudah cukup rata, koreksinya kecil.\n";
+                if (makeup >= 0.5) msg += "Volume dinaikkan " + makeup.toFixed(1) + " dB supaya suara tidak mengecil.\n";
+                msg += "Selisih dari target turun dari " + Math.sqrt(sq0 / n).toFixed(1) + " ke " + Math.sqrt(sq1 / n).toFixed(1) + " dB (rata-rata).\n";
+                if (r.validCount < 16) msg += "Catatan: banyak pita tertutup bising ruangan, hasilnya kurang akurat.\n";
+                msg += "Dengarkan, lalu KEMBALIKAN bila kurang cocok.";
+                show({ title: "AUTO FIR SELESAI", text: msg, buttons: [
+                    { label: "KEMBALIKAN", on: () => { restore(); close(); } },
+                    { label: "SELESAI", yes: true, on: close }
+                ] });
+                return;
+            }
+
             const r = compute(L, N, target);
             if (r.error) throw new Error("lemah");
 
             const newBands = r.gains.map((gain, i) => ({ freq: FREQS[i], gain, q: Q }));
             const eq = { bands: [newBands, newBands.map(p => Object.assign({}, p))], link: true, bypass: false };
-            ASStore.apply({ eq: eq });
+            // FIR dimatikan (kurvanya disimpan) supaya koreksi tidak ganda
+            ASStore.apply({ eq: eq, fir: { on: false, curve: before.fir ? before.fir.curve : null } });
             undo = before;
             undoBtn.disabled = false;
 
             let big = 0;
             r.gains.forEach((g, i) => { if (Math.abs(g) > Math.abs(r.gains[big])) big = i; });
-            const fmt = f => f >= 1000 ? (f / 1000) + " kHz" : f + " Hz";
-            let msg = "EQ sudah terisi otomatis dari hasil ukur.\n";
+            msg = "EQ sudah terisi otomatis dari hasil ukur.\n";
             if (Math.abs(r.gains[big]) >= 0.5) msg += "Koreksi terbesar: " + (r.gains[big] > 0 ? "+" : "") + r.gains[big].toFixed(1) + " dB di " + fmt(FREQS[big]) + ".\n";
             else msg += "Responsnya sudah cukup rata, koreksinya kecil.\n";
             if (r.makeup >= 0.5) msg += "Volume dinaikkan " + r.makeup.toFixed(1) + " dB supaya suara tidak mengecil.\n";
@@ -2695,7 +2867,8 @@ const ASGraph = (() => {
             ] });
         } catch (e) {
             if (genOn && native("genStop")) Android.genStop();
-            if (native("setEqBypass")) Android.setEqBypass(before.bypass);
+            if (native("setEqBypass")) Android.setEqBypass(beforeEq.bypass);
+            if (window.ASFir) window.ASFir.resume();
             if (micOn) window.ASRtaCtl.release();
             let why = "Pengukuran gagal.";
             if (e.message === "abort") why = abortMsg || "Pengukuran dibatalkan. EQ tidak diubah.";
@@ -2706,7 +2879,7 @@ const ASGraph = (() => {
             else if (e.message === "kosong") why = "Tidak ada data dari mikrofon.";
             show({ title: "AUTO EQ", text: why, buttons: [
                 { label: "TUTUP", on: close },
-                { label: "ULANGI", yes: true, on: intro }
+                { label: "ULANGI", yes: true, on: () => intro(mode) }
             ] });
         } finally {
             measuring = false;
@@ -2717,30 +2890,35 @@ const ASGraph = (() => {
 
     function restore() {
         if (!undo) return;
-        ASStore.apply({ eq: undo });
+        ASStore.apply({ eq: undo.eq, fir: undo.fir || { on: false, curve: null } });
         undo = null;
         undoBtn.disabled = true;
     }
 
-    function intro() {
+    function intro(mode) {
+        mode = mode === "fir" ? "fir" : "eq";
         show({
-            title: "AUTO EQ",
-            text: "Aplikasi akan memutar suara tes (pink noise) sekitar 10 detik, merekamnya lewat mikrofon HP, lalu mengisi EQ 10 band otomatis.\n\n" +
+            title: mode === "fir" ? "AUTO FIR" : "AUTO EQ",
+            text: "Aplikasi akan memutar suara tes (pink noise) sekitar 10 detik, merekamnya lewat mikrofon HP, lalu " +
+                  (mode === "fir" ? "membuat filter FIR (fase linear, lebih halus dari EQ, latensi sekitar 10 ms) dan meratakan EQ.\n\n"
+                                  : "mengisi EQ 10 band otomatis.\n\n") +
                   "• Taruh HP di posisi dengar, layar menghadap speaker.\n" +
                   "• Atur volume seperti biasa, jangan terlalu keras.\n" +
                   "• Ruangan harus tenang selama pengukuran.\n" +
                   "• Koreksi dibatasi ±6 dB (di treble lebih kecil). Mikrofon HP tidak terkalibrasi.\n\n" +
                   "Target kurva: DATAR rata, BASS + bass sedikit lebih kuat, TERANG treble sedikit naik.",
             targets: true,
-            buttons: [{ label: "BATAL", on: close }, { label: "MULAI", yes: true, on: run }]
+            buttons: [{ label: "BATAL", on: close }, { label: "MULAI", yes: true, on: () => run(mode) }]
         });
     }
 
     window.ASRtaCtl.onLost = () => {
         if (measuring) { aborted = true; abortMsg = "Pengukuran dihentikan karena mikrofon terputus (aplikasi pindah ke latar belakang). EQ tidak diubah."; }
     };
-    btn.addEventListener("click", intro);
-    undoBtn.addEventListener("click", () => asConfirm("Kembalikan EQ ke kondisi sebelum Auto EQ?", restore));
+    btn.addEventListener("click", () => intro("eq"));
+    const firBtn = el("eqAutoFir");
+    if (firBtn) firBtn.addEventListener("click", () => intro("fir"));
+    undoBtn.addEventListener("click", () => asConfirm("Kembalikan EQ dan FIR ke kondisi sebelum Auto EQ atau Auto FIR?", restore));
 })();
 // ===== END AUTO EQ =====
 
@@ -2938,6 +3116,11 @@ function asDragControl(element, pixelsForFullRange, get, set, step) {
             graph.curve(f => bandDb(p, f), COLORS[i], 1,
                 COLORS[i] + (i === band ? "40" : "1f"), 0, false);
         });
+
+        // Respons FIR (garis putih) bila aktif
+        if (window.ASFir && window.ASFir.isOn()) {
+            graph.curve(f => window.ASFir.db(f), "#ffffff", 1.8, null, 0, false);
+        }
 
         // Kurva gabungan
         graph.curve(f => responseDb(eq[channel], f),
