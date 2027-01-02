@@ -70,6 +70,10 @@ object NativeDsp {
     external fun micReset()
     external fun micWrite(samples: ShortArray, count: Int)
 
+    // FIR linear-phase: koefisien simetris (maks 2048), null = hapus
+    external fun setFir(coeffs: FloatArray?)
+    external fun setFirEnabled(enabled: Boolean)
+
     external fun stopPcmStream()
     external fun getPcmLeftLevel(): Float
 external fun getPcmRightLevel(): Float
